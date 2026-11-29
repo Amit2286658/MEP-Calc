@@ -39,9 +39,10 @@ enum class DarkAtmosphere(val key: String, val label: String) {
 
 /**
  * Hardware-accelerated full-screen ambient atmosphere canvas living behind the calculator.
- * Pre-caches all gradients in [onSizeChanged] (zero allocations in [onDraw]) and renders
- * crisp particles behind the display with a soft GPU-friendly diffused glow pass beneath
- * the glass-like [keypadSheet].
+ * Pre-caches all gradients in [onSizeChanged] (zero allocations in [onDraw]) and drives an
+ * optional GPU-blurred [KeypadFrostBackdropView] clipped to `keypadSheet` so every particle
+ * (leaf, snowflake, rain streak, sunbeam, flare) is genuinely GPU Gaussian-blurred beneath
+ * the frosty glass ViewPager at 60fps.
  */
 class WinterFrostView @JvmOverloads constructor(
     context: Context,
@@ -136,12 +137,12 @@ class WinterFrostView @JvmOverloads constructor(
         )
     }
 
-    private var isDarkMode: Boolean = false
-    private var atmosphereEnabled: Boolean = true
+    internal var isDarkMode: Boolean = false
+    internal var atmosphereEnabled: Boolean = true
     private var lightMode: LightAtmosphere = LightAtmosphere.WINDY_LEAVES
     private var darkMode: DarkAtmosphere = DarkAtmosphere.WINTER_SNOW
     private var accentColor: Int = Color.parseColor("#26B8C4")
-    private var keypadTarget: View? = null
+    private var linkedFrostBackdrop: KeypadFrostBackdropView? = null
 
     private var lastFrameMs: Long = 0L
     private var elapsedSec: Float = 0f
@@ -166,10 +167,6 @@ class WinterFrostView @JvmOverloads constructor(
     private val leafPath = Path()
     private val windPath = Path()
     private val rayPath = Path()
-    private val keypadRect = RectF()
-    private val keypadPath = Path()
-    private val selfLoc = IntArray(2)
-    private val targetLoc = IntArray(2)
 
     private val frameTick = object : Runnable {
         override fun run() {
@@ -180,6 +177,7 @@ class WinterFrostView @JvmOverloads constructor(
             elapsedSec += dt
             stepParticles(dt)
             invalidate()
+            linkedFrostBackdrop?.invalidate()
             postDelayed(this, 33L)
         }
     }
@@ -188,12 +186,11 @@ class WinterFrostView @JvmOverloads constructor(
         isClickable = false
         isFocusable = false
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        // Stay hardware-accelerated so GPU RenderEffect live blurs work natively and 60fps stays smooth.
     }
 
-    fun setKeypadBlurTarget(view: View?) {
-        keypadTarget = view
-        invalidate()
+    fun attachFrostBackdrop(backdrop: KeypadFrostBackdropView?, keypadTarget: View?) {
+        linkedFrostBackdrop = backdrop
+        backdrop?.bind(this, keypadTarget)
     }
 
     fun configure(
@@ -209,9 +206,12 @@ class WinterFrostView @JvmOverloads constructor(
         darkMode = darkStyle
         accentColor = accent
         visibility = if (enabled) VISIBLE else GONE
+        linkedFrostBackdrop?.visibility = if (enabled) VISIBLE else GONE
+        linkedFrostBackdrop?.applyGpuFrost(enabled)
         rebuildCachedShaders()
         if (enabled && isAttachedToWindow) startDrift() else stopDrift()
         invalidate()
+        linkedFrostBackdrop?.invalidate()
     }
 
     fun setTheme(dark: Boolean) {
@@ -219,6 +219,7 @@ class WinterFrostView @JvmOverloads constructor(
         accentColor = Color.parseColor(if (dark) "#26B8C4" else "#E0867A")
         rebuildCachedShaders()
         invalidate()
+        linkedFrostBackdrop?.invalidate()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -226,7 +227,6 @@ class WinterFrostView @JvmOverloads constructor(
         rebuildCachedShaders()
     }
 
-    /** Pre-builds all large gradients once per resize/theme change (zero allocations in onDraw). */
     private fun rebuildCachedShaders() {
         val w = width.toFloat()
         val h = height.toFloat()
@@ -242,7 +242,6 @@ class WinterFrostView @JvmOverloads constructor(
             Shader.TileMode.CLAMP
         )
 
-        // Sunny Flares cached shaders
         val sx = w * 0.90f
         val sy = h * 0.06f
         val sunRadius = maxOf(w, h) * 0.50f
@@ -267,7 +266,6 @@ class WinterFrostView @JvmOverloads constructor(
             Shader.TileMode.CLAMP
         )
 
-        // Moonlit Night cached aura shader
         val mx = w * 0.17f
         val my = h * 0.14f
         val mr = 22f * density
@@ -363,50 +361,32 @@ class WinterFrostView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (!atmosphereEnabled || width <= 0 || height <= 0) return
+        drawFullScene(canvas, width.toFloat(), height.toFloat(), alphaBoost = 1f)
+    }
 
-        val w = width.toFloat()
-        val h = height.toFloat()
-
+    /** Renders the full crisp scene; also called by [KeypadFrostBackdropView] for real GPU blur. */
+    internal fun drawFullScene(canvas: Canvas, w: Float, h: Float, alphaBoost: Float) {
+        if (!atmosphereEnabled || w <= 0f || h <= 0f) return
         if (sheenPaint.shader != null) {
             canvas.drawRect(0f, 0f, w, h * 0.48f, sheenPaint)
         }
-
-        // Draw global soft background glows once (already smooth gradients, GPU fast)
         if (!isDarkMode && lightMode == LightAtmosphere.SUNNY_FLARES) {
             drawSunBackdrop(canvas, w, h)
         } else if (isDarkMode && darkMode == DarkAtmosphere.MOON_NIGHT) {
             drawMoonBackdrop(canvas, w, h)
         }
 
-        val kp = keypadTarget
-        var hasKeypadRegion = false
-        if (kp != null && kp.isShown && kp.width > 0 && kp.height > 0) {
-            getLocationInWindow(selfLoc)
-            kp.getLocationInWindow(targetLoc)
-            val l = (targetLoc[0] - selfLoc[0]).toFloat()
-            val t = (targetLoc[1] - selfLoc[1]).toFloat()
-            keypadRect.set(l, t, l + kp.width, t + kp.height)
-            keypadPath.rewind()
-            val corner = 28f * density
-            keypadPath.addRoundRect(keypadRect, corner, corner, Path.Direction.CW)
-            hasKeypadRegion = true
-        }
-
-        if (hasKeypadRegion) {
-            // Crisp particles outside the glass keypad sheet
-            val saveSharp = canvas.save()
-            @Suppress("DEPRECATION")
-            canvas.clipPath(keypadPath, android.graphics.Region.Op.DIFFERENCE)
-            drawParticles(canvas, w, h, diffused = false)
-            canvas.restoreToCount(saveSharp)
-
-            // Soft GPU-diffused particles directly behind the frosted glass keypad sheet
-            val saveDiff = canvas.save()
-            canvas.clipPath(keypadPath)
-            drawParticles(canvas, w, h, diffused = true)
-            canvas.restoreToCount(saveDiff)
+        if (isDarkMode) {
+            when (darkMode) {
+                DarkAtmosphere.WINTER_SNOW -> drawWinterSnow(canvas, w, h, alphaBoost)
+                DarkAtmosphere.RAINING_NIGHT -> drawRainingNight(canvas, w, h, alphaBoost)
+                DarkAtmosphere.MOON_NIGHT -> drawMoonStarsAndMist(canvas, w, h, alphaBoost)
+            }
         } else {
-            drawParticles(canvas, w, h, diffused = false)
+            when (lightMode) {
+                LightAtmosphere.WINDY_LEAVES -> drawWindyLeaves(canvas, w, h, alphaBoost)
+                LightAtmosphere.SUNNY_FLARES -> drawSunnyFlareParticles(canvas, w, h, alphaBoost)
+            }
         }
     }
 
@@ -441,32 +421,7 @@ class WinterFrostView @JvmOverloads constructor(
         canvas.restoreToCount(moonLayer)
     }
 
-    /** Fast GPU-friendly soft diffused disc (3 concentric alpha rings, zero CPU blur). */
-    private fun drawSoftDisc(canvas: Canvas, cx: Float, cy: Float, rad: Float, alpha: Float, r: Int, g: Int, b: Int) {
-        fillPaint.color = Color.argb((alpha * 42f).toInt().coerceIn(0, 255), r, g, b)
-        canvas.drawCircle(cx, cy, rad * 3.2f, fillPaint)
-        fillPaint.color = Color.argb((alpha * 85f).toInt().coerceIn(0, 255), r, g, b)
-        canvas.drawCircle(cx, cy, rad * 1.9f, fillPaint)
-        fillPaint.color = Color.argb((alpha * 155f).toInt().coerceIn(0, 255), r, g, b)
-        canvas.drawCircle(cx, cy, rad * 1.1f, fillPaint)
-    }
-
-    private fun drawParticles(canvas: Canvas, w: Float, h: Float, diffused: Boolean) {
-        if (isDarkMode) {
-            when (darkMode) {
-                DarkAtmosphere.WINTER_SNOW -> drawWinterSnow(canvas, w, h, diffused)
-                DarkAtmosphere.RAINING_NIGHT -> drawRainingNight(canvas, w, h, diffused)
-                DarkAtmosphere.MOON_NIGHT -> drawMoonStarsAndMist(canvas, w, h, diffused)
-            }
-        } else {
-            when (lightMode) {
-                LightAtmosphere.WINDY_LEAVES -> drawWindyLeaves(canvas, w, h, diffused)
-                LightAtmosphere.SUNNY_FLARES -> drawSunnyFlareParticles(canvas, w, h, diffused)
-            }
-        }
-    }
-
-    private fun drawWinterSnow(canvas: Canvas, w: Float, h: Float, diffused: Boolean) {
+    private fun drawWinterSnow(canvas: Canvas, w: Float, h: Float, boost: Float) {
         val iceCol = Color.parseColor("#D8F5FF")
         val ar = Color.red(accentColor); val ag = Color.green(accentColor); val ab = Color.blue(accentColor)
         val ir = Color.red(iceCol); val ig = Color.green(iceCol); val ib = Color.blue(iceCol)
@@ -479,13 +434,12 @@ class WinterFrostView @JvmOverloads constructor(
             val g = if (p.variant == 0) ag else ig
             val b = if (p.variant == 0) ab else ib
             val rad = p.sizeDp * density
+            val a = (p.baseAlpha * boost).coerceIn(0f, 0.85f)
 
-            if (diffused) {
-                drawSoftDisc(canvas, cx, cy, rad * 1.45f, p.baseAlpha * 1.35f, r, g, b)
-            } else if (p.variant == 2) {
-                strokePaint.strokeWidth = 0.95f * density
-                strokePaint.color = Color.argb((p.baseAlpha * 220f).toInt(), r, g, b)
-                val arm = rad * 1.45f
+            if (p.variant == 2) {
+                strokePaint.strokeWidth = 1.0f * density
+                strokePaint.color = Color.argb((a * 225f).toInt(), r, g, b)
+                val arm = rad * 1.5f
                 val save = canvas.save()
                 canvas.translate(cx, cy)
                 canvas.rotate(p.angleDeg)
@@ -497,17 +451,18 @@ class WinterFrostView @JvmOverloads constructor(
                 }
                 canvas.restoreToCount(save)
             } else {
-                fillPaint.color = Color.argb((p.baseAlpha * 80f).toInt(), r, g, b)
+                fillPaint.color = Color.argb((a * 80f).toInt(), r, g, b)
                 canvas.drawCircle(cx, cy, rad * 2.1f, fillPaint)
-                fillPaint.color = Color.argb((p.baseAlpha * 225f).toInt(), r, g, b)
+                fillPaint.color = Color.argb((a * 230f).toInt(), r, g, b)
                 canvas.drawCircle(cx, cy, rad, fillPaint)
             }
         }
     }
 
-    private fun drawRainingNight(canvas: Canvas, w: Float, h: Float, diffused: Boolean) {
+    private fun drawRainingNight(canvas: Canvas, w: Float, h: Float, boost: Float) {
         val ar = Color.red(accentColor); val ag = Color.green(accentColor); val ab = Color.blue(accentColor)
         val sr = 186; val sg = 224; val sb = 236
+        strokePaint.strokeWidth = (if (boost > 1.1f) 2.2f else 1.25f) * density
 
         for (p in rainParticles) {
             val x = p.xFrac * w
@@ -518,18 +473,9 @@ class WinterFrostView @JvmOverloads constructor(
             val r = if (p.variant == 0) ar else sr
             val g = if (p.variant == 0) ag else sg
             val b = if (p.variant == 0) ab else sb
-            if (diffused) {
-                strokePaint.strokeWidth = 7.5f * density
-                strokePaint.color = Color.argb((p.baseAlpha * 75f).toInt(), r, g, b)
-                canvas.drawLine(x, y, x + dx, y + dy, strokePaint)
-                strokePaint.strokeWidth = 3.2f * density
-                strokePaint.color = Color.argb((p.baseAlpha * 135f).toInt(), r, g, b)
-                canvas.drawLine(x, y, x + dx, y + dy, strokePaint)
-            } else {
-                strokePaint.strokeWidth = 1.2f * density
-                strokePaint.color = Color.argb((p.baseAlpha * 225f).toInt(), r, g, b)
-                canvas.drawLine(x, y, x + dx, y + dy, strokePaint)
-            }
+            val a = (p.baseAlpha * boost).coerceIn(0f, 0.85f)
+            strokePaint.color = Color.argb((a * 230f).toInt(), r, g, b)
+            canvas.drawLine(x, y, x + dx, y + dy, strokePaint)
         }
 
         for (i in 0 until 4) {
@@ -537,27 +483,23 @@ class WinterFrostView @JvmOverloads constructor(
             val rx = (0.16f + i * 0.22f + sin(i * 3.1).toFloat() * 0.04f) * w
             val ry = (0.86f + (i % 2) * 0.06f) * h
             val rad = (4f + cycle * 18f) * density
-            val alpha = ((1f - cycle) * 0.26f).coerceIn(0f, 0.5f)
-            strokePaint.strokeWidth = (if (diffused) 4.5f else 1.1f) * density
-            strokePaint.color = Color.argb((alpha * (if (diffused) 140f else 245f)).toInt(), ar, ag, ab)
+            val alpha = ((1f - cycle) * 0.26f * boost).coerceIn(0f, 0.65f)
+            strokePaint.strokeWidth = 1.2f * density
+            strokePaint.color = Color.argb((alpha * 245f).toInt(), ar, ag, ab)
             canvas.drawOval(rx - rad, ry - rad * 0.35f, rx + rad, ry + rad * 0.35f, strokePaint)
         }
     }
 
-    private fun drawMoonStarsAndMist(canvas: Canvas, w: Float, h: Float, diffused: Boolean) {
+    private fun drawMoonStarsAndMist(canvas: Canvas, w: Float, h: Float, boost: Float) {
         val ar = Color.red(accentColor); val ag = Color.green(accentColor); val ab = Color.blue(accentColor)
         for (s in starParticles) {
             val twinkle = 0.45f + 0.55f * sin((elapsedSec * s.swayFreq + s.phase).toDouble()).toFloat()
-            val a = (s.baseAlpha * twinkle).coerceIn(0f, 0.55f)
+            val a = (s.baseAlpha * twinkle * boost).coerceIn(0f, 0.80f)
             val r = if (s.variant == 0) ar else 225
             val g = if (s.variant == 0) ag else 242
             val b = if (s.variant == 0) ab else 252
-            if (diffused) {
-                drawSoftDisc(canvas, s.xFrac * w, s.yFrac * h, s.sizeDp * density * 1.4f, a * 1.3f, r, g, b)
-            } else {
-                fillPaint.color = Color.argb((a * 235f).toInt(), r, g, b)
-                canvas.drawCircle(s.xFrac * w, s.yFrac * h, s.sizeDp * density, fillPaint)
-            }
+            fillPaint.color = Color.argb((a * 235f).toInt(), r, g, b)
+            canvas.drawCircle(s.xFrac * w, s.yFrac * h, s.sizeDp * density, fillPaint)
         }
         for (i in 0 until 4) {
             val drift = ((elapsedSec * (0.012f + i * 0.004f) + i * 0.28f) % 1.4f) - 0.2f
@@ -565,16 +507,17 @@ class WinterFrostView @JvmOverloads constructor(
             val cy = (0.26f + i * 0.20f) * h
             val rw = (95f + i * 30f) * density
             val rh = (20f + i * 6f) * density
-            fillPaint.color = Color.argb(if (diffused) 28 else 18, ar, ag, ab)
+            fillPaint.color = Color.argb((22 * boost).toInt().coerceAtMost(72), ar, ag, ab)
             canvas.drawOval(cx - rw, cy - rh, cx + rw, cy + rh, fillPaint)
         }
     }
 
-    private fun drawWindyLeaves(canvas: Canvas, w: Float, h: Float, diffused: Boolean) {
+    private fun drawWindyLeaves(canvas: Canvas, w: Float, h: Float, boost: Float) {
         val coralR = 216; val coralG = 101; val coralB = 86
         val amberR = 201; val amberG = 130; val amberB = 60
         val tealR = 62; val tealG = 142; val tealB = 139
 
+        strokePaint.strokeWidth = (if (boost > 1.1f) 2.6f else 1.6f) * density
         for (i in 0 until 4) {
             val prog = ((elapsedSec * (0.12f + i * 0.03f) + i * 0.27f) % 1.35f) - 0.18f
             val startX = prog * w - 100f * density
@@ -588,18 +531,8 @@ class WinterFrostView @JvmOverloads constructor(
             windPath.rewind()
             windPath.moveTo(startX, baseY)
             windPath.quadTo((startX + endX) * 0.5f, baseY - wave, endX, baseY + wave * 0.45f)
-            if (diffused) {
-                strokePaint.strokeWidth = 8f * density
-                strokePaint.color = Color.argb((0.14f * fade * 255f).toInt(), rr, rg, rb)
-                canvas.drawPath(windPath, strokePaint)
-                strokePaint.strokeWidth = 3.5f * density
-                strokePaint.color = Color.argb((0.24f * fade * 255f).toInt(), rr, rg, rb)
-                canvas.drawPath(windPath, strokePaint)
-            } else {
-                strokePaint.strokeWidth = 1.6f * density
-                strokePaint.color = Color.argb((0.28f * fade * 255f).toInt(), rr, rg, rb)
-                canvas.drawPath(windPath, strokePaint)
-            }
+            strokePaint.color = Color.argb((0.28f * fade * boost * 255f).toInt().coerceIn(0, 210), rr, rg, rb)
+            canvas.drawPath(windPath, strokePaint)
         }
 
         for (p in leafParticles) {
@@ -610,31 +543,28 @@ class WinterFrostView @JvmOverloads constructor(
             val r = when (p.variant) { 0 -> coralR; 1 -> amberR; else -> tealR }
             val g = when (p.variant) { 0 -> coralG; 1 -> amberG; else -> tealG }
             val b = when (p.variant) { 0 -> coralB; 1 -> amberB; else -> tealB }
+            val a = (p.baseAlpha * boost).coerceIn(0f, 0.85f)
 
-            if (diffused) {
-                drawSoftDisc(canvas, cx, cy, sz * 0.85f, p.baseAlpha * 1.15f, r, g, b)
-            } else {
-                val save = canvas.save()
-                canvas.translate(cx, cy)
-                canvas.rotate(p.angleDeg)
-                val tilt = 0.65f + 0.35f * cos((elapsedSec * 2.1f + p.phase).toDouble()).toFloat()
-                canvas.scale(1f, tilt)
-                leafPath.rewind()
-                leafPath.moveTo(-sz, 0f)
-                leafPath.quadTo(0f, -sz * 0.68f, sz, 0f)
-                leafPath.quadTo(0f, sz * 0.68f, -sz, 0f)
-                leafPath.close()
-                fillPaint.color = Color.argb((p.baseAlpha * 235f).toInt(), r, g, b)
-                canvas.drawPath(leafPath, fillPaint)
-                strokePaint.strokeWidth = 0.9f * density
-                strokePaint.color = Color.argb((p.baseAlpha * 190f).toInt(), 255, 255, 255)
-                canvas.drawLine(-sz * 0.72f, 0f, sz * 0.72f, 0f, strokePaint)
-                canvas.restoreToCount(save)
-            }
+            val save = canvas.save()
+            canvas.translate(cx, cy)
+            canvas.rotate(p.angleDeg)
+            val tilt = 0.65f + 0.35f * cos((elapsedSec * 2.1f + p.phase).toDouble()).toFloat()
+            canvas.scale(1f, tilt)
+            leafPath.rewind()
+            leafPath.moveTo(-sz, 0f)
+            leafPath.quadTo(0f, -sz * 0.68f, sz, 0f)
+            leafPath.quadTo(0f, sz * 0.68f, -sz, 0f)
+            leafPath.close()
+            fillPaint.color = Color.argb((a * 235f).toInt(), r, g, b)
+            canvas.drawPath(leafPath, fillPaint)
+            strokePaint.strokeWidth = 0.9f * density
+            strokePaint.color = Color.argb((a * 190f).toInt(), 255, 255, 255)
+            canvas.drawLine(-sz * 0.72f, 0f, sz * 0.72f, 0f, strokePaint)
+            canvas.restoreToCount(save)
         }
     }
 
-    private fun drawSunnyFlareParticles(canvas: Canvas, w: Float, h: Float, diffused: Boolean) {
+    private fun drawSunnyFlareParticles(canvas: Canvas, w: Float, h: Float, boost: Float) {
         val coralR = 224; val coralG = 122; val coralB = 95
         val sunR = 242; val sunG = 158; val sunB = 74
 
@@ -644,26 +574,85 @@ class WinterFrostView @JvmOverloads constructor(
             val cy = p.yFrac * h
             val rad = p.sizeDp * density
             val shimmer = 0.78f + 0.22f * sin((elapsedSec * 1.15f + p.phase).toDouble()).toFloat()
-            val a = (p.baseAlpha * shimmer).coerceIn(0f, 0.58f)
+            val a = (p.baseAlpha * shimmer * boost).coerceIn(0f, 0.80f)
 
             if (p.variant == 0) {
-                if (diffused) {
-                    drawSoftDisc(canvas, cx, cy, rad * 0.65f, a * 1.1f, sunR, sunG, sunB)
-                } else {
-                    fillPaint.color = Color.argb((a * 165f).toInt(), sunR, sunG, sunB)
-                    canvas.drawCircle(cx, cy, rad, fillPaint)
-                    strokePaint.strokeWidth = 1.25f * density
-                    strokePaint.color = Color.argb((a * 225f).toInt(), coralR, coralG, coralB)
-                    canvas.drawCircle(cx, cy, rad, strokePaint)
-                }
+                fillPaint.color = Color.argb((a * 170f).toInt(), sunR, sunG, sunB)
+                canvas.drawCircle(cx, cy, rad, fillPaint)
+                strokePaint.strokeWidth = 1.25f * density
+                strokePaint.color = Color.argb((a * 225f).toInt(), coralR, coralG, coralB)
+                canvas.drawCircle(cx, cy, rad, strokePaint)
             } else {
-                if (diffused) {
-                    drawSoftDisc(canvas, cx, cy, rad * 1.4f, a * 1.2f, coralR, coralG, coralB)
-                } else {
-                    fillPaint.color = Color.argb((a * 235f).toInt(), coralR, coralG, coralB)
-                    canvas.drawCircle(cx, cy, rad, fillPaint)
-                }
+                fillPaint.color = Color.argb((a * 235f).toInt(), coralR, coralG, coralB)
+                canvas.drawCircle(cx, cy, rad, fillPaint)
             }
         }
+    }
+}
+
+/**
+ * Dedicated hardware GPU-blurred frost backdrop clipped to [keypadSheet]'s exact rounded bounds.
+ * Renders the true live particle shapes from [WinterFrostView] through a real Android 12+
+ * `RenderEffect.createBlurEffect(20dp, 20dp)` pass (with subtle frosty crystalline sheen)
+ * so the ViewPager area reads as authentic frosted glass at full 60fps.
+ */
+class KeypadFrostBackdropView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0
+) : View(context, attrs, defStyleAttr) {
+
+    private var source: WinterFrostView? = null
+    private var keypadTarget: View? = null
+    private val keypadRect = RectF()
+    private val keypadPath = Path()
+    private val selfLoc = IntArray(2)
+    private val targetLoc = IntArray(2)
+    private val density = resources.displayMetrics.density
+    private val frostVeilPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+
+    init {
+        isClickable = false
+        isFocusable = false
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    fun bind(src: WinterFrostView, target: View?) {
+        source = src
+        keypadTarget = target
+        applyGpuFrost(src.atmosphereEnabled)
+        invalidate()
+    }
+
+    fun applyGpuFrost(enabled: Boolean) {
+        if (enabled && Frost.isLiveBlurSupported()) {
+            Frost.setLiveBlurRadius(this, 20f * density)
+        } else {
+            Frost.clearLiveBlur(this)
+        }
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val src = source ?: return
+        val kp = keypadTarget ?: return
+        if (!src.atmosphereEnabled || !kp.isShown || kp.width <= 0 || kp.height <= 0) return
+
+        getLocationInWindow(selfLoc)
+        kp.getLocationInWindow(targetLoc)
+        val l = (targetLoc[0] - selfLoc[0]).toFloat()
+        val t = (targetLoc[1] - selfLoc[1]).toFloat()
+        keypadRect.set(l, t, l + kp.width, t + kp.height)
+        keypadPath.rewind()
+        val corner = 28f * density
+        keypadPath.addRoundRect(keypadRect, corner, corner, Path.Direction.CW)
+
+        val save = canvas.save()
+        canvas.clipPath(keypadPath)
+        // Base frosty veil + boosted real particle shapes, all blurred together on the GPU!
+        frostVeilPaint.color = if (src.isDarkMode) Color.parseColor("#24B8E4EE") else Color.parseColor("#38FFFFFF")
+        canvas.drawRect(keypadRect, frostVeilPaint)
+        src.drawFullScene(canvas, width.toFloat(), height.toFloat(), alphaBoost = 1.65f)
+        canvas.restoreToCount(save)
     }
 }

@@ -84,7 +84,7 @@ internal fun MainActivity.applyThemeColors(dark: Boolean) {
     binding.calculatorContainer.setBackgroundColor(
         if (atmosphereEnabled) Color.TRANSPARENT else Color.parseColor(displayBg)
     )
-    binding.winterFrostView.setKeypadBlurTarget(binding.keypadSheet)
+    binding.winterFrostView.attachFrostBackdrop(binding.keypadFrostBackdrop, binding.keypadSheet)
     binding.winterFrostView.configure(
         dark = dark,
         enabled = atmosphereEnabled,
@@ -156,12 +156,12 @@ internal fun MainActivity.applyThemeColors(dark: Boolean) {
         val baseSheet = Color.parseColor(sheetBg)
         if (atmosphereEnabled) {
             setColor(Color.argb(
-                if (dark) 148 else 142,
+                if (dark) 136 else 134,
                 Color.red(baseSheet),
                 Color.green(baseSheet),
                 Color.blue(baseSheet)
             ))
-            setStroke(strokePx, Color.parseColor(if (dark) "#28FFFFFF" else "#96FFFFFF"))
+            setStroke(strokePx, Color.parseColor(if (dark) "#3AFFFFFF" else "#C8FFFFFF"))
         } else {
             setColor(baseSheet)
         }
@@ -222,21 +222,22 @@ internal fun MainActivity.updateTabIndicators(
         val evaluator = ArgbEvaluator()
         if (fromTab.width > 0 && toTab.width > 0) {
             val isNeighbour = kotlin.math.abs(selectedTabIndex - prevIndex) == 1
+            val activeIconCol = Color.WHITE
             binding.tabWaterDrop.launchTapStream(fromCx, toCx, cy, accentInt, isNeighbour) { p ->
-                fromIcon.setColorFilter(evaluator.evaluate(p, accentInt, inactiveInt) as Int)
-                fromIcon.alpha = 1f - 0.45f * p
-                toIcon.setColorFilter(evaluator.evaluate(p, inactiveInt, accentInt) as Int)
-                toIcon.alpha = 0.55f + 0.45f * p
+                fromIcon.setColorFilter(evaluator.evaluate(p, activeIconCol, inactiveInt) as Int)
+                fromIcon.alpha = 1f - 0.42f * p
+                toIcon.setColorFilter(evaluator.evaluate(p, inactiveInt, activeIconCol) as Int)
+                toIcon.alpha = 0.58f + 0.42f * p
             }
         } else {
-            fromIcon.setColorFilter(inactiveInt); fromIcon.alpha = 0.55f
-            toIcon.setColorFilter(accentInt); toIcon.alpha = 1f
+            fromIcon.setColorFilter(inactiveInt); fromIcon.alpha = 0.58f
+            toIcon.setColorFilter(Color.WHITE); toIcon.alpha = 1f
         }
     } else {
         tabIcons.forEachIndexed { idx, icon ->
             val isActive = (idx == selectedTabIndex)
-            icon.setColorFilter(if (isActive) accentInt else inactiveInt)
-            icon.alpha = if (isActive) 1f else 0.55f
+            icon.setColorFilter(if (isActive) Color.WHITE else inactiveInt)
+            icon.alpha = if (isActive) 1f else 0.58f
         }
         binding.tabBarRow.post {
             val activeTab = tabs.getOrNull(selectedTabIndex) ?: return@post
@@ -466,7 +467,7 @@ internal fun MainActivity.toggleThemeWithCircularReveal() {
         // Keep activeContainer opaque for the 380ms circular reveal, then restore transparency
         // and smoothly fade the new theme's live atmosphere in once the old snapshot is gone.
         activeContainer.setBackgroundColor(newDisplayBg)
-        binding.winterFrostView.alpha = 0f
+        binding.winterFrostView.alpha = 0f; binding.keypadFrostBackdrop.alpha = 0f
     }
 
     val revealIcon = if (isDarkMode) binding.ivMoon else binding.ivSun
@@ -480,9 +481,9 @@ internal fun MainActivity.toggleThemeWithCircularReveal() {
         if (!bitmap.isRecycled) bitmap.recycle()
         if (activeContainer === binding.calculatorContainer && prefs.getBoolean("atmosphere_enabled", true)) {
             activeContainer.setBackgroundColor(Color.TRANSPARENT)
-            binding.winterFrostView.animate().alpha(1f).setDuration(220L).start()
+            binding.winterFrostView.animate().alpha(1f).setDuration(220L).start(); binding.keypadFrostBackdrop.animate().alpha(1f).setDuration(220L).start()
         } else {
-            binding.winterFrostView.alpha = 1f
+            binding.winterFrostView.alpha = 1f; binding.keypadFrostBackdrop.alpha = 1f
         }
     }
 

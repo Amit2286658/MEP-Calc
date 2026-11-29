@@ -12,6 +12,11 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
+    <com.amitutilitysoft.mepcalc.KeypadFrostBackdropView
+        android:id="@+id/keypadFrostBackdrop"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
     <!-- Splash screen with centered & equidistant App Icon, Minimal App Title, and Circle Loading Bar -->
     <FrameLayout
         android:id="@+id/splashCircle"

@@ -1091,8 +1091,8 @@ class FunctionCatalogFragment : Fragment() {
         val density = resources.displayMetrics.density
         val dp = { v: Float -> (v * density).toInt() }
         val dark = act.isDarkMode
-        val panelBg = if (dark) "#F8F8F8" else "#2E2E2E"
-        val strokeCol = if (dark) "#13959B" else "#E58A7B"
+        val panelBg = if (dark) "#1F262E" else "#F7FAFD"
+        val strokeCol = if (dark) "#26B8C4" else "#E0867A"
 
         val panel = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
@@ -1243,9 +1243,28 @@ class FunctionCatalogFragment : Fragment() {
 
     /** Collapses the filter dropdown menu with damped-spring shrink and frost fade-out. */
     private fun dismissFilterDropdown() {
-        Frost.clearLiveBlur((activity as? MainActivity)?.binding?.winterFrostView)
         filterDropdownAnimators.forEach { it.cancel() }
         filterDropdownAnimators.clear()
+        val frostBg = (activity as? MainActivity)?.binding?.winterFrostView
+        val density = resources.displayMetrics.density
+        if (frostBg != null && Frost.isLiveBlurSupported()) {
+            ValueAnimator.ofFloat(1f, 0f).apply {
+                duration = 170L
+                interpolator = AccelerateInterpolator(0.8f)
+                addUpdateListener { a ->
+                    Frost.setLiveBlurRadius(frostBg, 12f * density * (a.animatedValue as Float))
+                }
+                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: Animator) {
+                        Frost.clearLiveBlur(frostBg)
+                    }
+                })
+                start()
+                filterDropdownAnimators.add(this)
+            }
+        } else {
+            Frost.clearLiveBlur(frostBg)
+        }
         filterDropdownOverlay?.let { overlay ->
             filterDropdownOverlay = null
             for (i in 0 until overlay.childCount - 1) {
@@ -1293,8 +1312,8 @@ class FunctionCatalogFragment : Fragment() {
         val density = resources.displayMetrics.density
         val dp = { v: Float -> (v * density).toInt() }
         val dark = act.isDarkMode
-        val panelBg = if (dark) "#F8F8F8" else "#2E2E2E"
-        val strokeCol = if (dark) "#13959B" else "#E58A7B"
+        val panelBg = if (dark) "#1F262E" else "#F7FAFD"
+        val strokeCol = if (dark) "#26B8C4" else "#E0867A"
 
         fun makeKey(label: String, isAccent: Boolean, widthDp: Float, onClick: () -> Unit): NeumorphicKeyView {
             val key = NeumorphicKeyView(act)
@@ -1475,6 +1494,26 @@ class FunctionCatalogFragment : Fragment() {
         padAnimators.forEach { it.cancel() }
         padAnimators.clear()
         btnPadToggle?.isAccentKey = false
+        val frostBg = (activity as? MainActivity)?.binding?.winterFrostView
+        val density = resources.displayMetrics.density
+        if (frostBg != null && Frost.isLiveBlurSupported()) {
+            ValueAnimator.ofFloat(1f, 0f).apply {
+                duration = 170L
+                interpolator = AccelerateInterpolator(0.8f)
+                addUpdateListener { a ->
+                    Frost.setLiveBlurRadius(frostBg, 12f * density * (a.animatedValue as Float))
+                }
+                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: Animator) {
+                        Frost.clearLiveBlur(frostBg)
+                    }
+                })
+                start()
+                padAnimators.add(this)
+            }
+        } else {
+            Frost.clearLiveBlur(frostBg)
+        }
         helperPadOverlay?.let { overlay ->
             helperPadOverlay = null
             for (i in 0 until overlay.childCount - 1) {
@@ -1911,6 +1950,7 @@ class FunctionCatalogFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        Frost.clearLiveBlur((activity as? MainActivity)?.binding?.winterFrostView)
         wobbleAnimators.forEach { it.cancel() }
         wobbleAnimators.clear()
         filterListAnimators.forEach { it.cancel() }

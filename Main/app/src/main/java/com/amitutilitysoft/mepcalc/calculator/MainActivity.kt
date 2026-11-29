@@ -754,12 +754,13 @@ class MainActivity : AppCompatActivity() {
                 binding.ivTabTrig, binding.ivTabFx, binding.ivTabCurrency, binding.ivTabCatalog
             )
             val evaluator = ArgbEvaluator()
-            val curCol = evaluator.evaluate(offset, accentInt, inactiveInt) as Int
-            val nextCol = evaluator.evaluate(offset, inactiveInt, accentInt) as Int
+            val activeIconCol = Color.WHITE
+            val curCol = evaluator.evaluate(offset, activeIconCol, inactiveInt) as Int
+            val nextCol = evaluator.evaluate(offset, inactiveInt, activeIconCol) as Int
             tabIcons[idx].setColorFilter(curCol)
-            tabIcons[idx].alpha = 1f - 0.45f * offset
+            tabIcons[idx].alpha = 1f - 0.42f * offset
             tabIcons[idx + 1].setColorFilter(nextCol)
-            tabIcons[idx + 1].alpha = 0.55f + 0.45f * offset
+            tabIcons[idx + 1].alpha = 0.58f + 0.42f * offset
         }
     }
 
