@@ -76,15 +76,16 @@ class CurrencyFragment : Fragment() {
     private val keypadAnimators = mutableListOf<ValueAnimator>()
 
     private var btnInsert: NeumorphicKeyView? = null
+    private var btnEquals: NeumorphicKeyView? = null
     private var tvInsertLabel: TextView? = null
 
     /**
-     * Span of the `convert_real(...)` call placed by the Insert button. While the span
+     * Span of the `convert_fx(...)` call placed by the Insert_fx button. While the span
      * still points at a complete call, changing the From/To currency or year pickers
      * rewrites its arguments in place; the amount the user types is preserved.
      */
-    private var insertedRealRange: IntRange? = null
-    private var insertedRealSelectionKey: String? = null
+    private var insertedFxRange: IntRange? = null
+    private var insertedFxSelectionKey: String? = null
     private var syncingInsertedCall = false
 
     private var fromCode: String = "USD"
@@ -244,7 +245,7 @@ class CurrencyFragment : Fragment() {
                 fromCode = toCode
                 toCode = tmp
                 savePairPrefs(ctx)
-                syncInsertedRealCall()
+                syncInsertedFxCall()
                 updatePairCards()
                 updatePreviewAndRate()
                 scheduleRealTermsRefresh(force = true)
@@ -393,10 +394,10 @@ class CurrencyFragment : Fragment() {
         }
         content.addView(tvCallInfo)
 
-        // 6. Insert bar: pinned to the bottom of the tab so it is always fully
+        // 6. Action bar: pinned to the bottom of the tab so it is always fully
         // visible, even on short phones where the content above needs to scroll.
-        // It uses the accent fill so it reads as the tab's primary action rather
-        // than another selector.
+        // Insert_fx on the left drops a ready-made call at the cursor; the accent
+        // = on the right runs the same evaluate action as the keypad's = key.
         val insertBar = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(2f), 0, dp(2f))
@@ -411,37 +412,76 @@ class CurrencyFragment : Fragment() {
         }
         insertBar.addView(tvInsertLabel)
 
+        val actionRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+
         btnInsert = NeumorphicKeyView(ctx).apply {
-            text = "Insert convert_real(...)"
+            text = "Insert_fx"
             textSize = 14f
-            keyRole = KeyRole.PRIMARY_EQUALS
+            keyRole = KeyRole.OPERATOR
             cornerRadiusDp = 12f
             shadowPadDp = 3f
             isDarkThemeMode = activity.isDarkMode
             contentDescription = "Insert an inflation-adjusted conversion at the cursor"
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(48f)
+                0,
+                dp(48f),
+                1f
             ).apply {
                 marginStart = dp(4f)
-                marginEnd = dp(4f)
+                marginEnd = dp(3f)
                 bottomMargin = dp(8f)
             }
             setOnClickListener {
                 activity.displaySpringPulse(this, 0.07f)
-                insertRealConversion()
+                insertFxConversion()
             }
             setOnLongClickListener { true }
             holdListener = { held ->
                 if (held) activity.showButtonPopup(
                     this,
-                    "Insert — places convert_real(amount, from, fromYear, fromMonth, to, toYear, toMonth) at the cursor " +
+                    "Insert_fx — places convert_fx(amount, from, fromYear, fromMonth, to, toYear, toMonth) at the cursor " +
                         "with your selected currencies, years, and months filled in. Changing a currency, year, or " +
                         "month afterwards updates the inserted call automatically."
                 ) else activity.dismissButtonPopup()
             }
         }
-        insertBar.addView(btnInsert)
+        actionRow.addView(btnInsert)
+
+        btnEquals = NeumorphicKeyView(ctx).apply {
+            text = "="
+            textSize = 20f
+            keyRole = KeyRole.PRIMARY_EQUALS
+            cornerRadiusDp = 12f
+            shadowPadDp = 3f
+            isDarkThemeMode = activity.isDarkMode
+            contentDescription = "Evaluate the expression and record it to History"
+            layoutParams = LinearLayout.LayoutParams(
+                dp(64f),
+                dp(48f)
+            ).apply {
+                marginStart = dp(3f)
+                marginEnd = dp(4f)
+                bottomMargin = dp(8f)
+            }
+            setOnClickListener {
+                activity.displaySpringPulse(this, 0.07f)
+                evaluateEquals()
+            }
+            setOnLongClickListener { true }
+            holdListener = { held ->
+                if (held) activity.showButtonPopup(this, equalsPopupText())
+                else activity.dismissButtonPopup()
+            }
+        }
+        actionRow.addView(btnEquals)
+        insertBar.addView(actionRow)
 
         // Scroll in compact viewports (phone landscape) so the results card is never clipped.
         val scroll = ScrollView(ctx).apply {
@@ -589,7 +629,7 @@ class CurrencyFragment : Fragment() {
     fun updatePreviewAndRate() {
         // Ordinary typing can shift the tracked call; re-anchor it (without rewriting
         // its arguments) so the next selector change still finds it.
-        reanchorInsertedRealCall()
+        reanchorInsertedFxCall()
         val act = activity as? MainActivity
         val expr = act?.expressionText?.trim().orEmpty()
         val typedVal = expr.toDoubleOrNull()
@@ -619,7 +659,7 @@ class CurrencyFragment : Fragment() {
     }
 
     // =========================================================================
-    // Insert: ready-made convert_real(...) call with selection-aware arguments
+    // Insert: ready-made convert_fx(...) call with selection-aware arguments
     // =========================================================================
 
     private fun currentSelectionKey(): String = "$fromCode|$fromYear|$fromMonth|$toCode|$toYear|$toMonth"
@@ -627,10 +667,38 @@ class CurrencyFragment : Fragment() {
     /** True when the expression already contains an engine currency/inflation call. */
     private fun containsEngineCurrencyCall(expr: String): Boolean {
         val names = listOf(
-            "convert_real(", "convert_fx(", "currency_convert(", "fx_rate(",
+            "convert_fx(", "currency_convert(", "fx_rate(",
             "real_value(", "inflation_pct(", "real_change_pct("
         )
         return names.any { expr.contains(it, ignoreCase = true) }
+    }
+
+    /**
+     * Shared `=` action used by both the Currency mini-keypad and the bottom
+     * action bar: evaluate a ready-made engine call as-is, otherwise convert
+     * the typed amount from [fromCode] to [toCode].
+     */
+    private fun evaluateEquals() {
+        val act = activity as? MainActivity ?: return
+        val expr = act.expressionText.trim().ifBlank { "0" }
+        if (containsEngineCurrencyCall(expr)) {
+            // A ready-made conversion (e.g. convert_fx(...)) must be evaluated as-is;
+            // wrapping it in currency_convert again would convert an already-converted amount.
+            act.onKeyClicked("=")
+        } else {
+            act.evaluateCurrencyConversion(expr, fromCode, toCode)
+        }
+        updatePreviewAndRate()
+    }
+
+    /** Long-press hint shared by both `=` surfaces. */
+    private fun equalsPopupText(): String {
+        val expr = (activity as? MainActivity)?.expressionText.orEmpty()
+        return if (containsEngineCurrencyCall(expr)) {
+            "= — evaluates the full expression (including convert_fx) and records it to History."
+        } else {
+            "= — converts the expression from $fromCode to $toCode and records it to History."
+        }
     }
 
     /** Index of the `)` matching the `(` at [openIndex], or null if unbalanced. */
@@ -649,7 +717,7 @@ class CurrencyFragment : Fragment() {
         return null
     }
 
-    private fun insertRealConversion() {
+    private fun insertFxConversion() {
         val act = activity as? MainActivity ?: return
         if (act.expressionText == "0.0" || act.expressionText == "0") {
             act.expressionText = ""
@@ -660,28 +728,28 @@ class CurrencyFragment : Fragment() {
         val after = act.expressionText.substring(p)
         val prev = before.trimEnd().lastOrNull()
         val needsMul = prev != null && prev !in "+-×÷/*^,("
-        val prefix = "convert_real("
+        val prefix = "convert_fx("
         val call = prefix + ", \"$fromCode\", $fromYear, $fromMonth, \"$toCode\", $toYear, $toMonth)"
         val insertion = (if (needsMul) "×" else "") + call
 
         act.expressionText = before + insertion + after
         val callStart = p + (if (needsMul) 1 else 0)
         act.cursorPos = callStart + prefix.length
-        insertedRealRange = callStart until (callStart + call.length)
-        insertedRealSelectionKey = currentSelectionKey()
+        insertedFxRange = callStart until (callStart + call.length)
+        insertedFxSelectionKey = currentSelectionKey()
         act.refreshPrimaryDisplay(pulse = true)
     }
 
     /**
-     * Re-anchors [insertedRealRange] after ordinary typing shifted the text. If the
+     * Re-anchors [insertedFxRange] after ordinary typing shifted the text. If the
      * tracked span no longer starts a balanced call, the nearest remaining
-     * `convert_real(...)` is adopted (there is normally only one).
+     * `convert_fx(...)` is adopted (there is normally only one).
      */
-    private fun reanchorInsertedRealCall() {
+    private fun reanchorInsertedFxCall() {
         val act = activity as? MainActivity ?: return
-        val tracked = insertedRealRange ?: return
+        val tracked = insertedFxRange ?: return
         val text = act.expressionText
-        val prefix = "convert_real("
+        val prefix = "convert_fx("
 
         fun closeOf(start: Int): Int? {
             if (start < 0 || start + prefix.length > text.length) return null
@@ -691,7 +759,7 @@ class CurrencyFragment : Fragment() {
 
         val trackedClose = closeOf(tracked.first)
         if (trackedClose != null) {
-            insertedRealRange = tracked.first until (trackedClose + 1)
+            insertedFxRange = tracked.first until (trackedClose + 1)
             return
         }
 
@@ -710,31 +778,31 @@ class CurrencyFragment : Fragment() {
             search = text.indexOf(prefix, search + 1)
         }
         if (bestStart < 0) {
-            insertedRealRange = null
-            insertedRealSelectionKey = null
+            insertedFxRange = null
+            insertedFxSelectionKey = null
             return
         }
-        insertedRealRange = bestStart until (closeOf(bestStart)!! + 1)
+        insertedFxRange = bestStart until (closeOf(bestStart)!! + 1)
     }
 
     /**
      * Rewrites the tracked call's currency/year arguments when the From/To selectors
      * change, keeping whatever amount the user has typed between the parentheses.
      */
-    private fun syncInsertedRealCall() {
+    private fun syncInsertedFxCall() {
         if (syncingInsertedCall) return
         val act = activity as? MainActivity ?: return
-        reanchorInsertedRealCall()
-        val range = insertedRealRange ?: return
+        reanchorInsertedFxCall()
+        val range = insertedFxRange ?: return
         val key = currentSelectionKey()
-        if (key == insertedRealSelectionKey) return
+        if (key == insertedFxSelectionKey) return
 
         val text = act.expressionText
-        val prefix = "convert_real("
+        val prefix = "convert_fx("
         val start = range.first
         val open = start + prefix.length
         val close = matchingParen(text, open - 1) ?: run {
-            insertedRealRange = null
+            insertedFxRange = null
             return
         }
 
@@ -755,13 +823,13 @@ class CurrencyFragment : Fragment() {
             i++
         }
         val amount = if (comma >= 0) text.substring(open, comma) else text.substring(open, close)
-        val newCall = "convert_real($amount, \"$fromCode\", $fromYear, $fromMonth, \"$toCode\", $toYear, $toMonth)"
+        val newCall = "convert_fx($amount, \"$fromCode\", $fromYear, $fromMonth, \"$toCode\", $toYear, $toMonth)"
         val oldLen = close + 1 - start
         val oldCursor = act.cursorPos
 
         act.expressionText = text.substring(0, start) + newCall + text.substring(close + 1)
-        insertedRealRange = start until (start + newCall.length)
-        insertedRealSelectionKey = key
+        insertedFxRange = start until (start + newCall.length)
+        insertedFxSelectionKey = key
         act.cursorPos = when {
             oldCursor <= start -> oldCursor
             oldCursor >= close + 1 -> oldCursor + (newCall.length - oldLen)
@@ -951,6 +1019,7 @@ class CurrencyFragment : Fragment() {
 
         tvInsertLabel?.setTextColor(accentColor)
         btnInsert?.isDarkThemeMode = dark
+        btnEquals?.isDarkThemeMode = dark
 
         btnSwap?.isDarkThemeMode = dark
         btnKeypadToggle?.isDarkThemeMode = dark
@@ -1118,7 +1187,7 @@ class CurrencyFragment : Fragment() {
                 row.setOnClickListener {
                     if (isFrom) fromCode = item.code else toCode = item.code
                     savePairPrefs(act)
-                    syncInsertedRealCall()
+                    syncInsertedFxCall()
                     updatePairCards()
                     updatePreviewAndRate()
                     scheduleRealTermsRefresh(force = true)
@@ -1616,7 +1685,7 @@ class CurrencyFragment : Fragment() {
             }
         }
         context?.let { savePeriodPrefs(it) }
-        syncInsertedRealCall()
+        syncInsertedFxCall()
         updatePeriodCards()
         updatePreviewAndRate()
         scheduleRealTermsRefresh(force = true)
@@ -1638,7 +1707,7 @@ class CurrencyFragment : Fragment() {
             }
         }
         context?.let { savePeriodPrefs(it) }
-        syncInsertedRealCall()
+        syncInsertedFxCall()
         updatePeriodCards()
         updatePreviewAndRate()
         scheduleRealTermsRefresh(force = true)
@@ -1697,15 +1766,7 @@ class CurrencyFragment : Fragment() {
                     act.displaySpringPulse(this, 0.07f)
                     when (label) {
                         "=" -> {
-                            val expr = act.expressionText.trim().ifBlank { "0" }
-                            if (containsEngineCurrencyCall(expr)) {
-                                // A ready-made conversion (e.g. convert_real(...)) must be
-                                // evaluated as-is; wrapping it in currency_convert again
-                                // would convert an already-converted amount.
-                                act.onKeyClicked("=")
-                            } else {
-                                act.evaluateCurrencyConversion(expr, fromCode, toCode)
-                            }
+                            evaluateEquals()
                             dismissKeypadDropdown()
                         }
                         "()" -> act.onSmartBracketClicked()
@@ -1716,11 +1777,7 @@ class CurrencyFragment : Fragment() {
                 setOnLongClickListener { true }
                 holdListener = { held ->
                     if (held) act.showButtonPopup(this, when (label) {
-                        "=" -> if (containsEngineCurrencyCall(act.expressionText)) {
-                            "= — evaluates the full expression (including convert_real) and records it to History."
-                        } else {
-                            "= — converts the expression from $fromCode to $toCode and records it to History."
-                        }
+                        "=" -> equalsPopupText()
                         "()" -> "( ) — smart bracket: opens or closes parentheses at the cursor."
                         else -> act.keyDescriptionFor(label)
                     }) else act.dismissButtonPopup()
@@ -2068,8 +2125,8 @@ class CurrencyFragment : Fragment() {
         // activity's root frame.
         removePickerImmediately()
         removeKeypadImmediately()
-        insertedRealRange = null
-        insertedRealSelectionKey = null
+        insertedFxRange = null
+        insertedFxSelectionKey = null
         wobbleAnimators.forEach { it.cancel() }
         wobbleAnimators.clear()
         super.onDestroyView()

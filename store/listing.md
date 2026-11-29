@@ -96,14 +96,16 @@ https://github.com/Amit2286658/Math-Engine-MEP
 ## Version notes (build 1.0.21)
 
 ```
-• The Currency tab now has a dedicated Insert button below the results. It
-  writes a ready-made convert_real(amount, from, fromYear, to, toYear) call at
-  the cursor with your selected currencies and years already filled in, and
-  puts the cursor on the amount so you can type it straight away.
-• Changing a From/To currency or year after inserting updates the call in
-  place — the amount you typed is kept. convert_real converts between two
-  currencies and restates the result in the target year, adjusting both sides
-  for inflation with World Bank CPI data (relative purchasing-power parity).
+• The Currency tab now has a dedicated Insert_fx button and a matching = button
+  below the results. Insert_fx writes a ready-made
+  convert_fx(amount, from, fromYear, fromMonth, to, toYear, toMonth) call at the
+  cursor with your selected currencies, years and months already filled in, and
+  puts the cursor on the amount so you can type it straight away. The = button
+  evaluates the expression and records it to History.
+• Changing a From/To currency, year or month after inserting updates the call in
+  place — the amount you typed is kept. convert_fx converts between two
+  currencies and restates the result in the target date, adjusting both sides
+  for inflation with BIS monthly CPI data (relative purchasing-power parity).
 • The = key no longer replaces the expression with the answer: the expression
   stays on the display and the result appears on the answer line below it.
   Ans now inserts the numeric answer into the expression, and M+/M− keep
