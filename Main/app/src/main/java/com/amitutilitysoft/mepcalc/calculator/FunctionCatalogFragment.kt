@@ -1318,14 +1318,16 @@ class FunctionCatalogFragment : Fragment() {
         fun makeKey(label: String, isAccent: Boolean, widthDp: Float, onClick: () -> Unit): NeumorphicKeyView {
             val key = NeumorphicKeyView(act)
             key.text = label
-            key.textSize = if (label.length > 1) 10.5f else 13f
+            key.textSize = if (label.length > 1) 13f else 15f
             key.cornerRadiusDp = 8.5f
             key.shadowPadDp = 2.0f
             key.isAccentKey = isAccent
             key.isDarkThemeMode = dark
-            key.layoutParams = LinearLayout.LayoutParams(dp(widthDp), dp(34f)).apply {
-                marginStart = dp(3f)
-                marginEnd = dp(3f)
+            key.layoutParams = LinearLayout.LayoutParams(dp(widthDp), dp(40f)).apply {
+                marginStart = dp(2f)
+                marginEnd = dp(2f)
+                topMargin = dp(2f)
+                bottomMargin = dp(2f)
             }
             key.setOnClickListener {
                 pulseRow(key)
@@ -1367,7 +1369,7 @@ class FunctionCatalogFragment : Fragment() {
                 gravity = Gravity.CENTER
             }
             for ((label, accent) in row) {
-                rowLayout.addView(makeKey(label, accent, 39f) {
+                rowLayout.addView(makeKey(label, accent, 50f) {
                     when (label) {
                         "( )" -> act.onSmartBracketClicked()
                         else -> act.onKeyClicked(label)
@@ -1386,9 +1388,9 @@ class FunctionCatalogFragment : Fragment() {
             LinearLayout(act).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
-                addView(makeKey("⌫", false, 39f) { act.onKeyClicked("⌫") })
-                addView(makeKey("0", false, 39f) { act.onKeyClicked("0") })
-                addView(makeKey("=", true, 39f) {
+                addView(makeKey("⌫", false, 50f) { act.onKeyClicked("⌫") })
+                addView(makeKey("0", false, 50f) { act.onKeyClicked("0") })
+                addView(makeKey("=", true, 50f) {
                     act.onKeyClicked("=")
                     dismissHelperPad()
                 })

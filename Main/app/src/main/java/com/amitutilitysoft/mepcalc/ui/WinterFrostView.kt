@@ -143,6 +143,11 @@ class WinterFrostView @JvmOverloads constructor(
     private var darkMode: DarkAtmosphere = DarkAtmosphere.WINTER_SNOW
     private var accentColor: Int = Color.parseColor("#26B8C4")
     private var linkedFrostBackdrop: KeypadFrostBackdropView? = null
+    private var keypadClipTarget: View? = null
+    private val clipRect = RectF()
+    private val clipPath = Path()
+    private val selfLoc = IntArray(2)
+    private val targetLoc = IntArray(2)
 
     private var lastFrameMs: Long = 0L
     private var elapsedSec: Float = 0f
@@ -190,6 +195,7 @@ class WinterFrostView @JvmOverloads constructor(
 
     fun attachFrostBackdrop(backdrop: KeypadFrostBackdropView?, keypadTarget: View?) {
         linkedFrostBackdrop = backdrop
+        keypadClipTarget = keypadTarget
         backdrop?.bind(this, keypadTarget)
     }
 
@@ -361,7 +367,24 @@ class WinterFrostView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (!atmosphereEnabled || width <= 0 || height <= 0) return
-        drawFullScene(canvas, width.toFloat(), height.toFloat(), alphaBoost = 1f)
+        val kp = keypadClipTarget
+        if (kp != null && kp.isShown && kp.width > 0 && kp.height > 0 && linkedFrostBackdrop != null) {
+            getLocationInWindow(selfLoc)
+            kp.getLocationInWindow(targetLoc)
+            val l = (targetLoc[0] - selfLoc[0]).toFloat()
+            val t = (targetLoc[1] - selfLoc[1]).toFloat()
+            clipRect.set(l, t, l + kp.width, t + kp.height)
+            clipPath.rewind()
+            val corner = 28f * density
+            clipPath.addRoundRect(clipRect, corner, corner, Path.Direction.CW)
+            val save = canvas.save()
+            // Never draw crisp particles behind keypadSheet — KeypadFrostBackdropView owns that region with GPU blur.
+            canvas.clipOutPath(clipPath)
+            drawFullScene(canvas, width.toFloat(), height.toFloat(), alphaBoost = 1f)
+            canvas.restoreToCount(save)
+        } else {
+            drawFullScene(canvas, width.toFloat(), height.toFloat(), alphaBoost = 1f)
+        }
     }
 
     /** Renders the full crisp scene; also called by [KeypadFrostBackdropView] for real GPU blur. */
@@ -649,10 +672,10 @@ class KeypadFrostBackdropView @JvmOverloads constructor(
 
         val save = canvas.save()
         canvas.clipPath(keypadPath)
-        // Base frosty veil + boosted real particle shapes, all blurred together on the GPU!
-        frostVeilPaint.color = if (src.isDarkMode) Color.parseColor("#24B8E4EE") else Color.parseColor("#38FFFFFF")
+        // Solid base sky color + boosted particles blurred together on the GPU via RenderEffect
+        frostVeilPaint.color = if (src.isDarkMode) Color.parseColor("#1A2026") else Color.parseColor("#F2F6FA")
         canvas.drawRect(keypadRect, frostVeilPaint)
-        src.drawFullScene(canvas, width.toFloat(), height.toFloat(), alphaBoost = 1.65f)
+        src.drawFullScene(canvas, width.toFloat(), height.toFloat(), alphaBoost = 1.85f)
         canvas.restoreToCount(save)
     }
 }
