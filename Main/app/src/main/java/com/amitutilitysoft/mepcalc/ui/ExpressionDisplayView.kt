@@ -5,6 +5,11 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.util.AttributeSet
+import android.graphics.Typeface
+import android.text.Spannable
+import android.text.SpannableStringBuilder
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import androidx.appcompat.widget.AppCompatTextView
@@ -36,6 +41,10 @@ class ExpressionDisplayView @JvmOverloads constructor(
     private var isBlinkingActive: Boolean = false
     private var downX: Float = 0f
     private var downY: Float = 0f
+    private var syntaxAccentColor: Int = Color.parseColor("#E58A7B")
+    private var syntaxFnColor: Int = Color.parseColor("#5BA6C7")
+    private var isDarkSyntax: Boolean = false
+    private var applyingSyntax: Boolean = false
 
     private val blinkRunnable = object : Runnable {
         override fun run() {
@@ -49,16 +58,105 @@ class ExpressionDisplayView @JvmOverloads constructor(
     fun setCursorColor(color: Int) {
         if (cursorPaint.color != color) {
             cursorPaint.color = color
+            syntaxAccentColor = color
+            applySyntaxTinting()
             invalidate()
         }
     }
 
+    fun setSyntaxTheme(accentColor: Int, dark: Boolean) {
+        syntaxAccentColor = accentColor
+        isDarkSyntax = dark
+        syntaxFnColor = if (dark) Color.parseColor("#7CD6EC") else Color.parseColor("#3B7EA1")
+        applySyntaxTinting()
+    }
+
     fun setCursorPosition(index: Int) {
         val len = text?.length ?: 0
-        cursorIndex = index.coerceIn(0, len)
+        val clamped = index.coerceIn(0, len)
+        val changed = (cursorIndex != clamped)
+        cursorIndex = clamped
+        if (changed) applySyntaxTinting()
         resetBlink()
         post { ensureCursorVisible() }
         invalidate()
+    }
+
+    /**
+     * Applies subtle winter-accent syntax tinting to operators, function names before `(`,
+     * and the matching parenthesis pair adjacent to [cursorIndex].
+     */
+    fun applySyntaxTinting() {
+        if (applyingSyntax) return
+        val raw = text?.toString() ?: return
+        if (raw.isEmpty() || raw == "0.0") return
+
+        val ssb = SpannableStringBuilder(raw)
+        val opChars = "+-×÷/*^,%="
+        val n = raw.length
+
+        // 1. Tint operators
+        for (i in 0 until n) {
+            if (raw[i] in opChars) {
+                ssb.setSpan(ForegroundColorSpan(syntaxAccentColor), i, i + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+
+        // 2. Tint function names immediately followed by '('
+        var i = 0
+        while (i < n) {
+            if (raw[i].isLetter() || raw[i] == '_') {
+                val start = i
+                while (i < n && (raw[i].isLetterOrDigit() || raw[i] == '_')) i++
+                if (i < n && raw[i] == '(') {
+                    ssb.setSpan(ForegroundColorSpan(syntaxFnColor), start, i, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            } else {
+                i++
+            }
+        }
+
+        // 3. Highlight matching parenthesis pair around cursorIndex
+        val matchIdx = when {
+            cursorIndex in 1..n && (raw[cursorIndex - 1] == '(' || raw[cursorIndex - 1] == ')') -> cursorIndex - 1
+            cursorIndex in 0 until n && (raw[cursorIndex] == '(' || raw[cursorIndex] == ')') -> cursorIndex
+            else -> -1
+        }
+        if (matchIdx >= 0) {
+            val ch = raw[matchIdx]
+            var depth = 0
+            var mate = -1
+            if (ch == '(') {
+                for (k in matchIdx until n) {
+                    if (raw[k] == '(') depth++
+                    else if (raw[k] == ')') {
+                        depth--
+                        if (depth == 0) { mate = k; break }
+                    }
+                }
+            } else {
+                for (k in matchIdx downTo 0) {
+                    if (raw[k] == ')') depth++
+                    else if (raw[k] == '(') {
+                        depth--
+                        if (depth == 0) { mate = k; break }
+                    }
+                }
+            }
+            if (mate >= 0) {
+                for (pos in listOf(matchIdx, mate)) {
+                    ssb.setSpan(ForegroundColorSpan(syntaxAccentColor), pos, pos + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    ssb.setSpan(StyleSpan(Typeface.BOLD), pos, pos + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            }
+        }
+
+        applyingSyntax = true
+        try {
+            text = ssb
+        } finally {
+            applyingSyntax = false
+        }
     }
 
     private fun resetBlink() {
@@ -83,10 +181,12 @@ class ExpressionDisplayView @JvmOverloads constructor(
 
     override fun onTextChanged(text: CharSequence?, start: Int, lengthBefore: Int, lengthAfter: Int) {
         super.onTextChanged(text, start, lengthBefore, lengthAfter)
+        if (applyingSyntax) return
         val len = text?.length ?: 0
         if (cursorIndex > len) {
             cursorIndex = len
         }
+        applySyntaxTinting()
         resetBlink()
         post { ensureCursorVisible() }
     }

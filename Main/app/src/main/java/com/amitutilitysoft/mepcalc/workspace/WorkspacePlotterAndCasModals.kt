@@ -96,7 +96,7 @@ internal fun MathWorkspaceFragment.showFrostedPlotterModal(initialExpr: String? 
 
     val frostBmp = Frost.frozenBackdrop(outerFrame, downscale = 6, radius = 8)
     activeModalBlurBitmap = frostBmp
-    Frost.tryLiveBlur(rootLayout, 18f * density)
+    Frost.animateLiveBlurIn(rootLayout, 18f * density)
 
     val overlay = FrameLayout(ctx).apply {
         elevation = dp(28f).toFloat()
@@ -426,7 +426,7 @@ internal fun MathWorkspaceFragment.showFrostedBytecodeDisasmModal(initialFn: Str
 
     val frostBmp = Frost.frozenBackdrop(outerFrame, downscale = 6, radius = 8)
     activeModalBlurBitmap = frostBmp
-    Frost.tryLiveBlur(rootLayout, 18f * density)
+    Frost.animateLiveBlurIn(rootLayout, 18f * density)
 
     val overlay = FrameLayout(ctx).apply {
         elevation = dp(28f).toFloat()

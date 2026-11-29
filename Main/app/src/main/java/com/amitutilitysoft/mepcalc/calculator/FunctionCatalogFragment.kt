@@ -252,6 +252,8 @@ class FunctionCatalogFragment : Fragment() {
         // 3. Recycled List (RecyclerView) — only ~6 visible rows inflated at any time
         val rv = RecyclerView(ctx).apply {
             layoutManager = LinearLayoutManager(ctx)
+            isVerticalFadingEdgeEnabled = true
+            setFadingEdgeLength(dp(22f))
             setHasFixedSize(true)
             itemAnimator = null
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -1226,7 +1228,7 @@ class FunctionCatalogFragment : Fragment() {
                     panel.scaleY = scale
                     panel.alpha = (f / 0.22f).coerceIn(0f, 1f)
                     panel.translationY = (if (showBelow) -12f * density else 12f * density) * (1f - f)
-                    frostView.alpha = 0.92f * (f / 0.3f).coerceIn(0f, 1f)
+                    val bf = (f / 0.62f).coerceIn(0f, 1f); frostView.alpha = 0.92f * (1f - (1f - bf) * (1f - bf))
                 }
                 start()
                 filterDropdownAnimators.add(this)
@@ -1454,7 +1456,7 @@ class FunctionCatalogFragment : Fragment() {
                     panel.scaleY = scale
                     panel.alpha = (f / 0.22f).coerceIn(0f, 1f)
                     panel.translationY = (if (showBelow) -12f * density else 12f * density) * (1f - f)
-                    frostView?.alpha = 0.92f * (f / 0.3f).coerceIn(0f, 1f)
+                    val bf = (f / 0.62f).coerceIn(0f, 1f); frostView?.alpha = 0.92f * (1f - (1f - bf) * (1f - bf))
                 }
                 start()
                 padAnimators.add(this)

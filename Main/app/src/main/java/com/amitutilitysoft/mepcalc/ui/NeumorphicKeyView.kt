@@ -180,16 +180,16 @@ class NeumorphicKeyView @JvmOverloads constructor(
             val surface = when {
                 !isEnabled -> Color.parseColor("#202326")
                 keyRole == KeyRole.PRIMARY_EQUALS && isKeyPressed -> Color.parseColor("#0F7E83")
-                keyRole == KeyRole.PRIMARY_EQUALS -> Color.parseColor("#13959B")
+                keyRole == KeyRole.PRIMARY_EQUALS -> Color.parseColor("#1D9BA6")
                 isKeyPressed -> Color.parseColor("#22262A")
-                else -> Color.parseColor("#282C30")
+                else -> Color.parseColor("#232B33")
             }
-            val lightShadow = if (keyRole == KeyRole.PRIMARY_EQUALS) Color.parseColor("#22AAB0") else Color.parseColor("#32373C")
-            val darkShadow = Color.parseColor("#17191B")
+            val lightShadow = if (keyRole == KeyRole.PRIMARY_EQUALS) Color.parseColor("#22AAB0") else Color.parseColor("#2E3842")
+            val darkShadow = Color.parseColor("#14191F")
             val txtColor = when {
                 !isEnabled -> Color.parseColor("#5C636A")
                 keyRole == KeyRole.PRIMARY_EQUALS -> Color.parseColor("#FFFFFF")
-                keyRole == KeyRole.OPERATOR -> Color.parseColor("#2AB3B9")
+                keyRole == KeyRole.OPERATOR -> Color.parseColor("#35C7D2")
                 keyRole == KeyRole.UTILITY -> Color.parseColor("#8FA0AD")
                 else -> Color.parseColor("#D8DEE4")
             }
@@ -201,10 +201,10 @@ class NeumorphicKeyView @JvmOverloads constructor(
                 keyRole == KeyRole.PRIMARY_EQUALS && isKeyPressed -> Color.parseColor("#DF7968")
                 keyRole == KeyRole.PRIMARY_EQUALS -> Color.parseColor("#E58A7B")
                 isKeyPressed -> Color.parseColor("#EAEAEA")
-                else -> Color.parseColor("#F3F3F3")
+                else -> Color.parseColor("#ECF2F7")
             }
             val lightShadow = if (keyRole == KeyRole.PRIMARY_EQUALS) Color.parseColor("#F8ACA0") else Color.parseColor("#FFFFFF")
-            val darkShadow = if (keyRole == KeyRole.PRIMARY_EQUALS) Color.parseColor("#C97567") else Color.parseColor("#D5D5D5")
+            val darkShadow = if (keyRole == KeyRole.PRIMARY_EQUALS) Color.parseColor("#C97567") else Color.parseColor("#C7D4DF")
             val txtColor = when {
                 !isEnabled -> Color.parseColor("#9E9E9E")
                 keyRole == KeyRole.PRIMARY_EQUALS -> Color.parseColor("#FFFFFF")

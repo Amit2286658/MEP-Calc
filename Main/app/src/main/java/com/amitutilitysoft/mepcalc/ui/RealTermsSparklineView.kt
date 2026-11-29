@@ -9,22 +9,30 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Shader
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.view.View
 import android.view.animation.DecelerateInterpolator
-import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Compact smooth sparkline rendered inside [CurrencyFragment]'s real-terms card.
  * Plots cumulative relative-PPP change (%) across the selected time window with
- * a faint 0% baseline, gradient fill, glowing terminal dot, and left-to-right reveal.
+ * a faint 0% baseline, gradient fill, glowing terminal dot, left-to-right reveal,
+ * and interactive touch scrubbing to inspect any month along the curve.
  */
 class RealTermsSparklineView(context: Context) : View(context) {
 
     private var points: FloatArray = FloatArray(0)
+    private var periods: IntArray = IntArray(0)
     private var accentColor: Int = Color.parseColor("#13959B")
     private var isDarkMode: Boolean = false
     private var revealProgress: Float = 1f
     private var revealAnimator: ValueAnimator? = null
+    private var scrubIndex: Int = -1
+
+    /** Invoked with `(pct, packedYYYYMM)` while scrubbing, and `(null, null)` on release. */
+    var onScrubListener: ((pct: Float?, ym: Int?) -> Unit)? = null
 
     private val linePath = Path()
     private val fillPath = Path()
@@ -36,6 +44,11 @@ class RealTermsSparklineView(context: Context) : View(context) {
             floatArrayOf(3f * resources.displayMetrics.density, 3f * resources.displayMetrics.density),
             0f
         )
+    }
+
+    private val scrubLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.2f * resources.displayMetrics.density
     }
 
     private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -61,11 +74,14 @@ class RealTermsSparklineView(context: Context) : View(context) {
         values: FloatArray,
         accent: Int,
         dark: Boolean,
-        animate: Boolean = true
+        animate: Boolean = true,
+        periodYms: IntArray = IntArray(0)
     ) {
         points = values.copyOf()
+        periods = periodYms.copyOf()
         accentColor = accent
         isDarkMode = dark
+        scrubIndex = -1
         updatePaints()
 
         revealAnimator?.cancel()
@@ -99,6 +115,8 @@ class RealTermsSparklineView(context: Context) : View(context) {
         revealAnimator?.cancel()
         revealAnimator = null
         points = FloatArray(0)
+        periods = IntArray(0)
+        scrubIndex = -1
         invalidate()
     }
 
@@ -111,11 +129,51 @@ class RealTermsSparklineView(context: Context) : View(context) {
             Color.green(accentColor),
             Color.blue(accentColor)
         )
+        scrubLinePaint.color = Color.argb(
+            if (isDarkMode) 140 else 120,
+            Color.red(accentColor),
+            Color.green(accentColor),
+            Color.blue(accentColor)
+        )
         baselinePaint.color = if (isDarkMode) {
             Color.parseColor("#38FFFFFF")
         } else {
             Color.parseColor("#2A000000")
         }
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val n = points.size
+        if (n < 2 || width <= 0) return super.onTouchEvent(event)
+        val density = resources.displayMetrics.density
+        val padX = 5f * density
+        val plotW = (width - padX * 2f).coerceAtLeast(1f)
+
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                val frac = ((event.x - padX) / plotW).coerceIn(0f, 1f)
+                val idx = (frac * (n - 1)).roundToInt().coerceIn(0, n - 1)
+                if (idx != scrubIndex) {
+                    scrubIndex = idx
+                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    val ym = if (idx in periods.indices) periods[idx] else null
+                    onScrubListener?.invoke(points[idx], ym)
+                    invalidate()
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
+                if (scrubIndex != -1) {
+                    scrubIndex = -1
+                    onScrubListener?.invoke(null, null)
+                    invalidate()
+                }
+                return true
+            }
+        }
+        return super.onTouchEvent(event)
     }
 
     override fun onDetachedFromWindow() {
@@ -192,8 +250,15 @@ class RealTermsSparklineView(context: Context) : View(context) {
         canvas.drawPath(linePath, linePaint)
         canvas.restoreToCount(save)
 
-        // Glowing terminal dot once the curve reaches the right edge
-        if (revealProgress >= 0.92f) {
+        if (scrubIndex in 0 until n) {
+            val sx = xFor(scrubIndex)
+            val sy = yFor(points[scrubIndex])
+            canvas.drawLine(sx, padTop, sx, padTop + plotH, scrubLinePaint)
+            dotHaloPaint.alpha = if (isDarkMode) 110 else 86
+            dotCorePaint.alpha = 255
+            canvas.drawCircle(sx, sy, 6.2f * density, dotHaloPaint)
+            canvas.drawCircle(sx, sy, 3.0f * density, dotCorePaint)
+        } else if (revealProgress >= 0.92f) {
             val dotAlpha = ((revealProgress - 0.92f) / 0.08f).coerceIn(0f, 1f)
             val endX = xFor(n - 1)
             val endY = yFor(points[n - 1])

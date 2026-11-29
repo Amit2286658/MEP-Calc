@@ -79,6 +79,9 @@ class CurrencyFragment : Fragment() {
     private var headlineAnimator: ValueAnimator? = null
     private var lastHeadlinePct: Double? = null
     private var lastHeadlineColor: Int? = null
+    private var lastFullDataStatus: String = ""
+    private var lastFullCaption: String = ""
+    private var lastFullFromYm: Int = 0
 
     private var btnKeypadToggle: NeumorphicKeyView? = null
     private var keypadOverlay: FrameLayout? = null
@@ -403,8 +406,33 @@ class CurrencyFragment : Fragment() {
             )
         )
         sparklineView = RealTermsSparklineView(ctx).apply {
-            layoutParams = LinearLayout.LayoutParams(0, dp(36f), 1f).apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(38f), 1f).apply {
                 marginStart = dp(12f)
+            }
+            onScrubListener = { pct, ym ->
+                val dark = (activity as? MainActivity)?.isDarkMode ?: false
+                val posCol = Color.parseColor(if (dark) "#26B8C4" else "#2E8B57")
+                val negCol = Color.parseColor(if (dark) "#EF7B72" else "#C75146")
+                if (pct != null) {
+                    headlineAnimator?.cancel()
+                    tvRealHeadline?.text = String.format(Locale.US, "%+.2f%%", pct)
+                    tvRealHeadline?.setTextColor(if (pct < -0.005f) negCol else posCol)
+                    val atLabel = if (ym != null && ym > 0) InflationProvider.formatYearMonth(ym) else ""
+                    val fromLbl = if (lastFullFromYm > 0) InflationProvider.formatYearMonth(lastFullFromYm) else ""
+                    tvDataStatus?.text = if (atLabel.isNotEmpty() && fromLbl.isNotEmpty()) {
+                        "Scrubbing • $fromLbl → $atLabel"
+                    } else {
+                        "Scrubbing sparkline…"
+                    }
+                } else {
+                    val fullPct = lastHeadlinePct
+                    if (fullPct != null) {
+                        tvRealHeadline?.text = String.format(Locale.US, "%+.2f%%", fullPct)
+                        tvRealHeadline?.setTextColor(lastHeadlineColor ?: posCol)
+                    }
+                    if (lastFullCaption.isNotEmpty()) tvRealCaption?.text = lastFullCaption
+                    if (lastFullDataStatus.isNotEmpty()) tvDataStatus?.text = lastFullDataStatus
+                }
             }
         }
         headlineRow.addView(sparklineView)
@@ -528,6 +556,8 @@ class CurrencyFragment : Fragment() {
         // Scroll in compact viewports (phone landscape) so the results card is never clipped.
         val scroll = ScrollView(ctx).apply {
             overScrollMode = View.OVER_SCROLL_NEVER
+            isVerticalFadingEdgeEnabled = true
+            setFadingEdgeLength(dp(22f))
             addView(content)
         }
 
@@ -669,11 +699,28 @@ class CurrencyFragment : Fragment() {
     }
 
     private fun savePairPrefs(ctx: Context) {
-        ctx.getSharedPreferences("mep_calc_prefs", Context.MODE_PRIVATE)
-            .edit()
+        val prefs = ctx.getSharedPreferences("mep_calc_prefs", Context.MODE_PRIVATE)
+        val pair = "$fromCode:$toCode"
+        val existing = (prefs.getString("ccy_recent_pairs", "") ?: "")
+            .split(",")
+            .map { it.trim() }
+            .filter { it.contains(":") && it != pair }
+        val updated = (listOf(pair) + existing).take(4).joinToString(",")
+        prefs.edit()
             .putString("ccy_from", fromCode)
             .putString("ccy_to", toCode)
+            .putString("ccy_recent_pairs", updated)
             .apply()
+    }
+
+    private fun loadRecentPairs(ctx: Context): List<Pair<String, String>> {
+        val raw = ctx.getSharedPreferences("mep_calc_prefs", Context.MODE_PRIVATE)
+            .getString("ccy_recent_pairs", "") ?: ""
+        val parsed = raw.split(",").mapNotNull { token ->
+            val parts = token.trim().split(":")
+            if (parts.size == 2 && parts[0].length == 3 && parts[1].length == 3) parts[0] to parts[1] else null
+        }
+        return if (parsed.isNotEmpty()) parsed else listOf("USD" to "INR", "EUR" to "USD", "GBP" to "INR")
     }
 
     private fun updatePairCards() {
@@ -1112,10 +1159,10 @@ class CurrencyFragment : Fragment() {
             tvRealHeadline?.setTextColor(targetColor)
         }
 
-        val series = InflationProvider.realChangeSeries(fromCode, toCode, fromYm, toYm, maxPoints = 48)
+        val (series, seriesYms) = InflationProvider.realChangeSeriesWithPeriods(fromCode, toCode, fromYm, toYm, maxPoints = 48)
         if (series.size >= 2) {
             sparklineView?.visibility = View.VISIBLE
-            sparklineView?.setSeries(series, targetColor, dark, animate = true)
+            sparklineView?.setSeries(series, targetColor, dark, animate = true, periodYms = seriesYms)
         } else {
             sparklineView?.clear()
             sparklineView?.visibility = View.INVISIBLE
@@ -1126,7 +1173,10 @@ class CurrencyFragment : Fragment() {
             pct < -0.005 -> "depreciated"
             else -> "held steady"
         }
-        tvRealCaption?.text = "$fromCode $verb vs $toCode in real terms"
+        val caption = "$fromCode $verb vs $toCode in real terms"
+        tvRealCaption?.text = caption
+        lastFullCaption = caption
+        lastFullFromYm = fromYm
 
         val startLabel = InflationProvider.formatYearMonth(fromYm)
         val endLabel = InflationProvider.formatYearMonth(toYm)
@@ -1134,7 +1184,9 @@ class CurrencyFragment : Fragment() {
         tvInflationDetail?.text =
             "Inflation $period • $fromCode ${fmtPct(infFromPct)} • $toCode ${fmtPct(infToPct)}"
         val sourceLabel = InflationProvider.sourceLabelFor(listOf(fromCode, toCode))
-        tvDataStatus?.text = "$sourceLabel • relative PPP"
+        val statusText = "$sourceLabel • relative PPP"
+        tvDataStatus?.text = statusText
+        lastFullDataStatus = statusText
     }
 
     private fun renderInflationUnavailable() {
@@ -1342,6 +1394,58 @@ class CurrencyFragment : Fragment() {
         }
         modal.addView(searchBox)
 
+        // Compact one-tap recent/pinned pair chips
+        val recentPairs = loadRecentPairs(act)
+        if (recentPairs.isNotEmpty()) {
+            val chipsScroll = android.widget.HorizontalScrollView(act).apply {
+                isHorizontalScrollBarEnabled = false
+                overScrollMode = View.OVER_SCROLL_NEVER
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(8f) }
+            }
+            val chipsRow = LinearLayout(act).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val chipBg = Color.argb(if (dark) 36 else 28, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
+            val chipStroke = Color.argb(if (dark) 100 else 86, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
+            for ((fCode, tCode) in recentPairs) {
+                val isCurrentPair = (fCode == fromCode && tCode == toCode)
+                val chip = TextView(act).apply {
+                    text = "$fCode → $tCode"
+                    textSize = 11.5f
+                    setTypeface(typeface, Typeface.BOLD)
+                    setTextColor(if (isCurrentPair) Color.WHITE else accentColor)
+                    setPadding(dp(10f), dp(4f), dp(10f), dp(4f))
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = 12f * density
+                        setColor(if (isCurrentPair) accentColor else chipBg)
+                        setStroke(dp(1f).coerceAtLeast(1), chipStroke)
+                    }
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { marginEnd = dp(6f) }
+                    setOnClickListener {
+                        fromCode = fCode
+                        toCode = tCode
+                        savePairPrefs(act)
+                        syncInsertedFxCall()
+                        updatePairCards()
+                        updatePreviewAndRate()
+                        scheduleRealTermsRefresh(force = true)
+                        dismissPicker()
+                    }
+                }
+                chipsRow.addView(chip)
+            }
+            chipsScroll.addView(chipsRow)
+            modal.addView(chipsScroll)
+        }
+
         val allCurrencies = CurrencyConverter.getSupportedCurrencies()
         var filtered = allCurrencies
 
@@ -1492,7 +1596,7 @@ class CurrencyFragment : Fragment() {
         // below it — so opening the picker reads as an expansion rather than a
         // frame swap.
         overlay.alpha = 0f
-        overlay.animate().alpha(1f).setDuration(180L)
+        overlay.animate().alpha(1f).setDuration(260L)
             .setInterpolator(DecelerateInterpolator()).start()
         modal.scaleX = 0.84f
         modal.scaleY = 0.84f
@@ -1512,7 +1616,8 @@ class CurrencyFragment : Fragment() {
                 modal.alpha = (f * 3f).coerceAtMost(1f)
                 modal.translationY = dp(14f) * (1f - step)
                 if (useLiveBlur) {
-                    val blurProgress = (f * 2.2f).coerceIn(0f, 1f)
+                    val rawB = (f / 0.65f).coerceIn(0f, 1f)
+                    val blurProgress = 1f - (1f - rawB) * (1f - rawB)
                     Frost.setLiveBlurRadius(act.binding.calculatorContainer, 14f * density * blurProgress)
                 }
             }
@@ -1691,7 +1796,7 @@ class CurrencyFragment : Fragment() {
         pickerClosing = false
 
         overlay.alpha = 0f
-        overlay.animate().alpha(1f).setDuration(180L)
+        overlay.animate().alpha(1f).setDuration(260L)
             .setInterpolator(DecelerateInterpolator()).start()
         modal.scaleX = 0.84f
         modal.scaleY = 0.84f
@@ -1709,7 +1814,8 @@ class CurrencyFragment : Fragment() {
                 modal.alpha = (f * 3f).coerceAtMost(1f)
                 modal.translationY = dp(14f) * (1f - step)
                 if (useLiveBlur) {
-                    val blurProgress = (f * 2.2f).coerceIn(0f, 1f)
+                    val rawB = (f / 0.65f).coerceIn(0f, 1f)
+                    val blurProgress = 1f - (1f - rawB) * (1f - rawB)
                     Frost.setLiveBlurRadius(act.binding.calculatorContainer, 14f * density * blurProgress)
                 }
             }
@@ -1894,7 +2000,7 @@ class CurrencyFragment : Fragment() {
         pickerClosing = false
 
         overlay.alpha = 0f
-        overlay.animate().alpha(1f).setDuration(180L)
+        overlay.animate().alpha(1f).setDuration(260L)
             .setInterpolator(DecelerateInterpolator()).start()
         modal.scaleX = 0.84f
         modal.scaleY = 0.84f
@@ -1912,7 +2018,8 @@ class CurrencyFragment : Fragment() {
                 modal.alpha = (f * 3f).coerceAtMost(1f)
                 modal.translationY = dp(14f) * (1f - step)
                 if (useLiveBlur) {
-                    val blurProgress = (f * 2.2f).coerceIn(0f, 1f)
+                    val rawB = (f / 0.65f).coerceIn(0f, 1f)
+                    val blurProgress = 1f - (1f - rawB) * (1f - rawB)
                     Frost.setLiveBlurRadius(act.binding.calculatorContainer, 14f * density * blurProgress)
                 }
             }
@@ -2172,7 +2279,7 @@ class CurrencyFragment : Fragment() {
                     panel.alpha = (f / 0.22f).coerceIn(0f, 1f)
                     panel.translationY =
                         (if (showBelow) -10f * density else 10f * density) * (1f - f)
-                    frostView?.alpha = 0.92f * (f / 0.3f).coerceIn(0f, 1f)
+                    val bf = (f / 0.62f).coerceIn(0f, 1f); frostView?.alpha = 0.92f * (1f - (1f - bf) * (1f - bf))
                 }
                 start()
                 keypadAnimators.add(this)

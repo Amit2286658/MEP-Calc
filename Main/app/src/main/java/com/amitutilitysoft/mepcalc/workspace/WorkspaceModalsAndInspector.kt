@@ -330,9 +330,9 @@ internal fun MathWorkspaceFragment.showFrostedFileNamingModal(
 
     val frostBmp = Frost.frozenBackdrop(outerFrame, downscale = 6, radius = 8)
     activeModalBlurBitmap = frostBmp
-    Frost.tryLiveBlur(rootLayout, 18f * density)
+    Frost.animateLiveBlurIn(rootLayout, 18f * density)
     if (isFileManagerDrawerOpen) {
-        Frost.tryLiveBlur(fileManagerDrawerPanel, 18f * density)
+        Frost.animateLiveBlurIn(fileManagerDrawerPanel, 18f * density)
     }
 
     val overlay = FrameLayout(ctx).apply {
@@ -721,9 +721,9 @@ internal fun MathWorkspaceFragment.showFrostedConfirmModal(
 
     val frostBmp = Frost.frozenBackdrop(outerFrame, downscale = 6, radius = 8)
     activeModalBlurBitmap = frostBmp
-    Frost.tryLiveBlur(rootLayout, 18f * density)
+    Frost.animateLiveBlurIn(rootLayout, 18f * density)
     if (isFileManagerDrawerOpen) {
-        Frost.tryLiveBlur(fileManagerDrawerPanel, 18f * density)
+        Frost.animateLiveBlurIn(fileManagerDrawerPanel, 18f * density)
     }
 
     val overlay = FrameLayout(ctx).apply {

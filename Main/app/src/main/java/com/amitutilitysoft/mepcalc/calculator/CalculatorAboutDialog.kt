@@ -411,7 +411,8 @@ fun MainActivity.showAboutInfoWindow() {
             val decay = Math.exp(-7.5 * t)
             val pulse = (decay * Math.sin(t * 22.0)).toFloat()
             val springFactor = (decay * (Math.cos(t * 22.0) + (7.5 / 22.0) * Math.sin(t * 22.0))).toFloat()
-            val openFrac = (f / 0.28f).coerceIn(0f, 1f)
+            val rawOpen = (f / 0.62f).coerceIn(0f, 1f)
+            val openFrac = 1f - (1f - rawOpen) * (1f - rawOpen)
             overlay.alpha = openFrac
             if (useLiveBlur) {
                 Frost.setLiveBlurRadius(activeContainer, 14f * density * openFrac)

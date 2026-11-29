@@ -164,6 +164,24 @@ object Frost {
         return tryLiveBlur(target, radiusPx)
     }
 
+    /**
+     * Smoothly ramps a live GPU blur on [target] from 0 -> [targetRadiusPx] over [durationMs]
+     * so frosted backdrops fade in instead of popping on instantaneously.
+     */
+    fun animateLiveBlurIn(target: View?, targetRadiusPx: Float, durationMs: Long = 220L): Boolean {
+        if (target == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+        android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = durationMs
+            interpolator = android.view.animation.DecelerateInterpolator(1.6f)
+            addUpdateListener { a ->
+                val f = a.animatedValue as Float
+                setLiveBlurRadius(target, targetRadiusPx * f)
+            }
+            start()
+        }
+        return true
+    }
+
     /** Removes a blur applied by [tryLiveBlur] (no-op where unsupported). */
     fun clearLiveBlur(target: View?) {
         if (target == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return

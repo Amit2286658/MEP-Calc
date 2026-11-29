@@ -9,8 +9,11 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
@@ -60,6 +63,9 @@ class HistoryFragment : Fragment() {
         root.addView(header)
 
         val scroll = ScrollView(requireContext()).apply {
+            overScrollMode = View.OVER_SCROLL_NEVER
+            isVerticalFadingEdgeEnabled = true
+            setFadingEdgeLength(dp(22))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
             )
@@ -129,7 +135,11 @@ class HistoryFragment : Fragment() {
             lay.addView(placeholder)
             if (fadeInPlaceholder) springFadeInView(placeholder)
         } else {
-            items.take(15).forEach { item ->
+            val touchSlop = ViewConfiguration.get(ctx).scaledTouchSlop.toFloat()
+            val accentCol = Color.parseColor(if (dark) "#26B8C4" else "#E0867A")
+            val badgeBg = Color.argb(if (dark) 36 else 26, Color.red(accentCol), Color.green(accentCol), Color.blue(accentCol))
+
+            items.take(15).forEachIndexed { itemIdx, item ->
                 val eqIdx = item.lastIndexOf('=')
                 val hasSplit = eqIdx > 0 && eqIdx < item.length - 1
                 val exprPart = if (hasSplit) item.substring(0, eqIdx).trim() else ""
@@ -139,7 +149,7 @@ class HistoryFragment : Fragment() {
                     orientation = LinearLayout.VERTICAL
                     background = GradientDrawable().apply {
                         shape = GradientDrawable.RECTANGLE
-                        cornerRadius = 8f * density
+                        cornerRadius = 10f * density
                         setColor(cardBg)
                         setStroke((1f * density).toInt().coerceAtLeast(1), cardStroke)
                     }
@@ -150,10 +160,68 @@ class HistoryFragment : Fragment() {
                     ).apply { bottomMargin = (6 * density).toInt() }
                     isClickable = true
                     isFocusable = true
-                    setOnClickListener {
-                        activity.onHistoryItemClicked(item)
-                        alpha = 0.45f
-                        animate().alpha(1f).setDuration(240L).start()
+                }
+
+                // Swipe-left-to-delete gesture with smooth collapse animation
+                var downX = 0f
+                var downY = 0f
+                var swiping = false
+                card.setOnTouchListener { v, ev ->
+                    when (ev.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            downX = ev.rawX
+                            downY = ev.rawY
+                            swiping = false
+                            false
+                        }
+                        MotionEvent.ACTION_MOVE -> {
+                            val dx = ev.rawX - downX
+                            val dy = ev.rawY - downY
+                            if (!swiping && dx < -touchSlop && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.4f) {
+                                swiping = true
+                                v.parent?.requestDisallowInterceptTouchEvent(true)
+                            }
+                            if (swiping) {
+                                val clamped = dx.coerceAtMost(0f)
+                                v.translationX = clamped
+                                val w = v.width.coerceAtLeast(1).toFloat()
+                                v.alpha = (1f + clamped / (w * 0.85f)).coerceIn(0.15f, 1f)
+                                true
+                            } else false
+                        }
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                            if (swiping) {
+                                v.parent?.requestDisallowInterceptTouchEvent(false)
+                                swiping = false
+                                val w = v.width.coerceAtLeast(1).toFloat()
+                                if (v.translationX < -w * 0.30f) {
+                                    v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    val startH = v.height
+                                    v.animate().translationX(-w).alpha(0f).setDuration(180L).start()
+                                    ValueAnimator.ofInt(startH, 0).apply {
+                                        duration = 200L
+                                        interpolator = DecelerateInterpolator(1.5f)
+                                        addUpdateListener { a ->
+                                            val lp = v.layoutParams
+                                            lp.height = a.animatedValue as Int
+                                            v.layoutParams = lp
+                                        }
+                                        addListener(object : AnimatorListenerAdapter() {
+                                            override fun onAnimationEnd(animation: Animator) {
+                                                lastRenderedSnapshot = null
+                                                activity.removeHistoryItemAt(itemIdx)
+                                            }
+                                        })
+                                        start()
+                                    }
+                                } else {
+                                    v.animate().translationX(0f).alpha(1f).setDuration(200L)
+                                        .setInterpolator(DecelerateInterpolator(1.6f)).start()
+                                }
+                                true
+                            } else false
+                        }
+                        else -> false
                     }
                 }
 
@@ -164,15 +232,43 @@ class HistoryFragment : Fragment() {
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                         fontFeatureSettings = "tnum"
                         maxLines = 1
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                        setPadding(0, 0, 0, (4 * density).toInt())
+                        setOnClickListener {
+                            activity.onHistoryExpressionClicked(exprPart)
+                            card.alpha = 0.5f
+                            card.animate().alpha(1f).setDuration(220L).start()
+                        }
                     })
                 }
                 card.addView(TextView(ctx).apply {
                     text = resultPart
                     setTextColor(textColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
                     setTypeface(typeface, Typeface.BOLD)
                     fontFeatureSettings = "tnum"
+                    setPadding((8 * density).toInt(), (3 * density).toInt(), (8 * density).toInt(), (3 * density).toInt())
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = 7f * density
+                        setColor(badgeBg)
+                    }
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    )
+                    setOnClickListener {
+                        activity.onHistoryItemClicked(item)
+                        alpha = 0.45f
+                        animate().alpha(1f).setDuration(220L).start()
+                    }
                 })
+                card.setOnClickListener {
+                    if (hasSplit) activity.onHistoryExpressionClicked(exprPart)
+                    else activity.onHistoryItemClicked(item)
+                    card.alpha = 0.5f
+                    card.animate().alpha(1f).setDuration(220L).start()
+                }
                 lay.addView(card)
             }
         }

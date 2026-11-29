@@ -692,7 +692,7 @@ internal fun MathWorkspaceFragment.showDrawerFileSearch(anchor: View) {
     val secondaryText = Color.parseColor(if (dark) "#9AA4B2" else "#57606A")
 
     val frostBmp = Frost.frozenBackdrop(outerFrame, downscale = 6, radius = 6)
-    Frost.tryLiveBlur(fileManagerDrawerPanel, 14f * density)
+    Frost.animateLiveBlurIn(fileManagerDrawerPanel, 14f * density)
 
     val overlay = FrameLayout(ctx).apply {
         elevation = dp(30f).toFloat()

@@ -2,6 +2,7 @@ package com.amitutilitysoft.mepcalc
 
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
+import android.animation.ArgbEvaluator
 import android.animation.ValueAnimator
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -55,12 +56,12 @@ import kotlin.math.hypot
 
 
 internal fun MainActivity.applyThemeColors(dark: Boolean) {
-    val displayBg   = if (dark) "#1E2022" else "#F8F8F8"
-    val sheetBg     = if (dark) "#25282B" else "#F3F3F3"
-    val pillBg      = if (dark) "#181A1C" else "#EFEFEF"
-    val primaryText = if (dark) "#E6EBF0" else "#333333"
-    val secondaryText = if (dark) "#8B95A0" else "#888888"
-    val accentColor = if (dark) "#13959B" else "#F18977"
+    val displayBg   = if (dark) "#1A2026" else "#F2F6FA"
+    val sheetBg     = if (dark) "#212830" else "#EBF1F6"
+    val pillBg      = if (dark) "#151B20" else "#E4ECF3"
+    val primaryText = if (dark) "#EAF2F8" else "#26323C"
+    val secondaryText = if (dark) "#899AA8" else "#6E7F8E"
+    val accentColor = if (dark) "#26B8C4" else "#E0867A"
 
     window.statusBarColor = Color.parseColor(displayBg)
     window.navigationBarColor = Color.parseColor(sheetBg)
@@ -118,8 +119,10 @@ internal fun MainActivity.applyThemeColors(dark: Boolean) {
         setColor(Color.parseColor(pillBg))
         setStroke(strokePx, Color.parseColor(if (dark) "#26464A" else "#F2C5BC"))
     }
+    binding.winterFrostView.setTheme(dark)
     binding.tvPrimaryDisplay.setTextColor(Color.parseColor(primaryText))
     binding.tvPrimaryDisplay.setCursorColor(Color.parseColor(accentColor))
+    binding.tvPrimaryDisplay.setSyntaxTheme(Color.parseColor(accentColor), dark)
     binding.tvSecondaryDisplay.setTextColor(Color.parseColor(secondaryText))
     binding.tvMrClusterTitle.setTextColor(Color.parseColor(secondaryText))
     binding.tvMrValue.setTextColor(Color.parseColor(secondaryText))
@@ -159,8 +162,14 @@ internal fun MainActivity.updateTabIndicators(
     prevIndex: Int = selectedTabIndex,
     distance: Int = 1
 ) {
-    val accentColor = if (isDarkMode) "#13959B" else "#E58A7B"
-    val inactiveIconColor = if (isDarkMode) "#E6EBF0" else "#333333"
+    val accentColor = if (isDarkMode) "#26B8C4" else "#E0867A"
+    val inactiveIconColor = if (isDarkMode) "#D6E2EC" else "#33424E"
+    val accentInt = Color.parseColor(accentColor)
+    val inactiveInt = Color.parseColor(inactiveIconColor)
+    val tabs = listOf(
+        binding.tabHistory, binding.tabBasic, binding.tabExtended,
+        binding.tabTrig, binding.tabFx, binding.tabCurrency, binding.tabCatalog
+    )
     val tabIcons = listOf(
         binding.ivTabHistory, binding.ivTabBasic,
         binding.ivTabExtended, binding.ivTabTrig, binding.ivTabFx, binding.ivTabCurrency, binding.ivTabCatalog
@@ -171,14 +180,42 @@ internal fun MainActivity.updateTabIndicators(
     )
     val density = resources.displayMetrics.density
 
-    tabIcons.forEachIndexed { idx, icon ->
-        val isActive = (idx == selectedTabIndex)
-        icon.setColorFilter(Color.parseColor(if (isActive) accentColor else inactiveIconColor))
-        val targetAlpha = if (isActive) 1f else 0.55f
-        if (animate) {
-            icon.animate().alpha(targetAlpha).setDuration(220L).start()
+    if (animate && prevIndex != selectedTabIndex && prevIndex in tabs.indices && selectedTabIndex in tabs.indices) {
+        val fromTab = tabs[prevIndex]
+        val toTab = tabs[selectedTabIndex]
+        val fromIcon = tabIcons[prevIndex]
+        val toIcon = tabIcons[selectedTabIndex]
+        // Reset all non-participating icons cleanly
+        tabIcons.forEachIndexed { idx, icon ->
+            if (idx != prevIndex && idx != selectedTabIndex) {
+                icon.setColorFilter(inactiveInt)
+                icon.alpha = 0.55f
+            }
+        }
+        val fromCx = fromTab.left + fromTab.width / 2f
+        val toCx = toTab.left + toTab.width / 2f
+        val cy = toTab.height / 2f
+        val evaluator = ArgbEvaluator()
+        if (fromTab.width > 0 && toTab.width > 0) {
+            binding.tabWaterDrop.launchDrop(fromCx, toCx, cy, accentInt) { f ->
+                // Drain accent color out of previous icon as the droplet departs (0..0.45)
+                val outFrac = (f / 0.45f).coerceIn(0f, 1f)
+                fromIcon.setColorFilter(evaluator.evaluate(outFrac, accentInt, inactiveInt) as Int)
+                fromIcon.alpha = 1f - 0.45f * outFrac
+                // Pour accent color into target icon as the droplet arrives (0.45..1.0)
+                val inFrac = ((f - 0.45f) / 0.55f).coerceIn(0f, 1f)
+                toIcon.setColorFilter(evaluator.evaluate(inFrac, inactiveInt, accentInt) as Int)
+                toIcon.alpha = 0.55f + 0.45f * inFrac
+            }
         } else {
-            icon.alpha = targetAlpha
+            fromIcon.setColorFilter(inactiveInt); fromIcon.alpha = 0.55f
+            toIcon.setColorFilter(accentInt); toIcon.alpha = 1f
+        }
+    } else {
+        tabIcons.forEachIndexed { idx, icon ->
+            val isActive = (idx == selectedTabIndex)
+            icon.setColorFilter(if (isActive) accentInt else inactiveInt)
+            icon.alpha = if (isActive) 1f else 0.55f
         }
     }
 
@@ -599,7 +636,8 @@ fun MainActivity.showButtonPopup(anchor: View, text: String) {
                 bubble.scaleX = s; bubble.scaleY = s
                 bubble.alpha = (f / 0.24f).coerceIn(0f, 1f)
                 bubble.translationY = startLift * (1f - step)
-                val blurFrac = (f / 0.35f).coerceIn(0f, 1f)
+                val rawBlur = (f / 0.72f).coerceIn(0f, 1f)
+                val blurFrac = 1f - (1f - rawBlur) * (1f - rawBlur)
                 if (useLiveBlur) {
                     Frost.setLiveBlurRadius(binding.calculatorContainer, 10f * density * blurFrac)
                 } else {

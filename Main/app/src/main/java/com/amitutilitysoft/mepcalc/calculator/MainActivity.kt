@@ -2,7 +2,11 @@ package com.amitutilitysoft.mepcalc
 
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
+import android.animation.ArgbEvaluator
 import android.animation.ValueAnimator
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.view.HapticFeedbackConstants
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
@@ -610,12 +614,14 @@ class MainActivity : AppCompatActivity() {
                             binding.tabBarRow.translationX = barKickPx * springFactor
                             binding.slidingTabIndicator.translationX =
                                 lastSlidingIndicatorX + binding.tabBarRow.translationX
+                            binding.tabWaterDrop.translationX = binding.tabBarRow.translationX
                         }
                         addListener(object : AnimatorListenerAdapter() {
                             override fun onAnimationEnd(animation: Animator) {
                                 if (delta != 0) binding.tabScroll.scrollTo(target, 0)
                                 binding.tabBarRow.translationX = 0f
                                 binding.slidingTabIndicator.translationX = lastSlidingIndicatorX
+                                binding.tabWaterDrop.translationX = 0f
                             }
                         })
                         start()
@@ -701,6 +707,28 @@ class MainActivity : AppCompatActivity() {
         }
         lastSlidingIndicatorX = interpLeft
         ind.translationX = lastSlidingIndicatorX + binding.tabBarRow.translationX
+
+        // Water-drop color transfer during continuous swipe between adjacent tabs
+        val accentInt = Color.parseColor(if (isDarkMode) "#26B8C4" else "#E0867A")
+        val inactiveInt = Color.parseColor(if (isDarkMode) "#D6E2EC" else "#33424E")
+        val cy = curTab.height / 2f
+        val curCx = curTab.left + curTab.width / 2f
+        val nextCx = nextTab.left + nextTab.width / 2f
+        binding.tabWaterDrop.updateDragDrop(curCx, nextCx, offset, cy, accentInt)
+
+        if (offset > 0.01f && offset < 0.99f && idx != (idx + 1).coerceAtMost(tabs.lastIndex)) {
+            val tabIcons = listOf(
+                binding.ivTabHistory, binding.ivTabBasic, binding.ivTabExtended,
+                binding.ivTabTrig, binding.ivTabFx, binding.ivTabCurrency, binding.ivTabCatalog
+            )
+            val evaluator = ArgbEvaluator()
+            val curCol = evaluator.evaluate(offset, accentInt, inactiveInt) as Int
+            val nextCol = evaluator.evaluate(offset, inactiveInt, accentInt) as Int
+            tabIcons[idx].setColorFilter(curCol)
+            tabIcons[idx].alpha = 1f - 0.45f * offset
+            tabIcons[idx + 1].setColorFilter(nextCol)
+            tabIcons[idx + 1].alpha = 0.55f + 0.45f * offset
+        }
     }
 
     internal fun triggerTabPagePhysics(position: Int, direction: Int, distance: Int) {
@@ -814,6 +842,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun evaluateCurrencyConversion(amountExpr: String, fromCode: String, toCode: String) {
+        cancelLivePreview()
         val callText = "currency_convert(${amountExpr.ifBlank { "0" }}, \"$fromCode\", \"$toCode\")"
         displaySpringPulse(binding.tvPrimaryDisplay, 0.04f)
 
@@ -859,6 +888,124 @@ class MainActivity : AppCompatActivity() {
             displaySpringPulse(binding.tvPrimaryDisplay, 0.05f)
         }
         (fragmentAt(5) as? CurrencyFragment)?.updatePreviewAndRate()
+        scheduleLivePreview()
+    }
+
+    /**
+     * Debounced live as-you-type preview in [binding.tvSecondaryDisplay] (dimmed alpha)
+     * without polluting History or [lastAnswer]. Cancelled immediately when `=` is pressed.
+     */
+    internal fun scheduleLivePreview() {
+        livePreviewRunnable?.let { binding.tvSecondaryDisplay.removeCallbacks(it) }
+        livePreviewRunnable = null
+        val gen = ++livePreviewGeneration
+        val raw = expressionText.trim()
+        if (raw.isEmpty() || raw == "0.0" || raw == lastEvaluatedExpression) return
+        // Only preview non-trivial expressions (contains an operator, parens, or identifier)
+        val hasComputable = raw.any { it in "+-×÷/*^%(" || it.isLetter() }
+        if (!hasComputable) return
+
+        val runnable = Runnable {
+            if (gen != livePreviewGeneration) return@Runnable
+            MathEngineManager.evaluate(raw, isDegreeMode, lastAnswer) { outcome ->
+                runOnUiThread {
+                    if (gen != livePreviewGeneration) return@runOnUiThread
+                    if (outcome.ok && outcome.value.isNotBlank()) {
+                        val unitTag = if (outcome.unit != "none") " [${outcome.unit}]" else ""
+                        val previewText = "${outcome.value}$unitTag"
+                        if (binding.tvSecondaryDisplay.text?.toString() != previewText) {
+                            binding.tvSecondaryDisplay.text = previewText
+                        }
+                        binding.tvSecondaryDisplay.animate()
+                            .alpha(0.62f)
+                            .setDuration(140L)
+                            .start()
+                    }
+                }
+            }
+        }
+        livePreviewRunnable = runnable
+        binding.tvSecondaryDisplay.postDelayed(runnable, 150L)
+    }
+
+    internal fun cancelLivePreview() {
+        livePreviewGeneration++
+        livePreviewRunnable?.let { binding.tvSecondaryDisplay.removeCallbacks(it) }
+        livePreviewRunnable = null
+    }
+
+    /** Copies [binding.tvSecondaryDisplay] to clipboard and pops a compact frosted "Copied" pill. */
+    internal fun copySecondaryAnswerToClipboard() {
+        val raw = binding.tvSecondaryDisplay.text?.toString()?.trim().orEmpty()
+        if (raw.isEmpty() || raw.startsWith("Error:") || raw.startsWith("⚠")) return
+        val cm = getSystemService(CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        cm.setPrimaryClip(ClipData.newPlainText("MEP Calc Answer", raw))
+        binding.tvSecondaryDisplay.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+
+        val root = binding.rootFrame
+        copiedPillView?.let { old ->
+            old.animate().cancel()
+            (old.parent as? FrameLayout)?.removeView(old)
+        }
+        val density = resources.displayMetrics.density
+        val dark = isDarkMode
+        val accent = Color.parseColor(if (dark) "#26B8C4" else "#E0867A")
+        val pillBg = Color.parseColor(if (dark) "#E6222C34" else "#F0FFFFFF")
+        val pill = TextView(this).apply {
+            text = "Copied"
+            textSize = 11.5f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(accent)
+            setPadding((11 * density).toInt(), (4 * density).toInt(), (11 * density).toInt(), (4 * density).toInt())
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 14f * density
+                setColor(pillBg)
+                setStroke((1f * density).toInt().coerceAtLeast(1), accent)
+            }
+            elevation = 10f * density
+            alpha = 0f
+            scaleX = 0.85f
+            scaleY = 0.85f
+        }
+        val secLoc = IntArray(2)
+        val rootLoc = IntArray(2)
+        binding.tvSecondaryDisplay.getLocationInWindow(secLoc)
+        root.getLocationInWindow(rootLoc)
+        pill.measure(
+            View.MeasureSpec.makeMeasureSpec(root.width.coerceAtLeast(1), View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.makeMeasureSpec(root.height.coerceAtLeast(1), View.MeasureSpec.AT_MOST)
+        )
+        val left = (secLoc[0] - rootLoc[0] + binding.tvSecondaryDisplay.width - pill.measuredWidth)
+            .coerceIn((12 * density).toInt(), (root.width - pill.measuredWidth - (12 * density).toInt()).coerceAtLeast(0))
+        val top = (secLoc[1] - rootLoc[1] + binding.tvSecondaryDisplay.height + (4 * density).toInt())
+            .coerceIn((12 * density).toInt(), (root.height - pill.measuredHeight - (12 * density).toInt()).coerceAtLeast(0))
+        root.addView(pill, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            leftMargin = left
+            topMargin = top
+        })
+        copiedPillView = pill
+        pill.animate()
+            .alpha(1f).scaleX(1f).scaleY(1f)
+            .setDuration(170L)
+            .setInterpolator(DecelerateInterpolator(1.6f))
+            .withEndAction {
+                pill.postDelayed({
+                    if (copiedPillView !== pill) return@postDelayed
+                    pill.animate()
+                        .alpha(0f).scaleX(0.9f).scaleY(0.9f)
+                        .setDuration(220L)
+                        .withEndAction {
+                            (pill.parent as? FrameLayout)?.removeView(pill)
+                            if (copiedPillView === pill) copiedPillView = null
+                        }
+                        .start()
+                }, 900L)
+            }
+            .start()
     }
 
     fun refreshFunctionCatalogUI() {
@@ -924,7 +1071,26 @@ class MainActivity : AppCompatActivity() {
         refreshPrimaryDisplay(pulse = true)
     }
 
+    /** Loads a history entry's full expression back into the primary display. */
+    fun onHistoryExpressionClicked(expr: String) {
+        val clean = expr.trim()
+        if (clean.isEmpty()) return
+        expressionText = clean
+        cursorPos = clean.length
+        refreshPrimaryDisplay(pulse = true)
+    }
+
+    /** Deletes a single history item at [index] (used by swipe-to-delete). */
+    fun removeHistoryItemAt(index: Int) {
+        if (index !in calculationHistory.indices) return
+        calculationHistory.removeAt(index)
+        refreshHistoryUI()
+    }
+
     internal fun setupInteractions() {
+        binding.tvSecondaryDisplay.isClickable = true
+        binding.tvSecondaryDisplay.isFocusable = true
+        binding.tvSecondaryDisplay.setOnClickListener { copySecondaryAnswerToClipboard() }
         binding.btnMrClear.apply {
             isAccentKey = false
             isDarkThemeMode = isDarkMode
@@ -1032,4 +1198,7 @@ class MainActivity : AppCompatActivity() {
 
     internal var keyPopupOverlay: FrameLayout? = null
     internal var keyPopupAnimator: ValueAnimator? = null
+    internal var livePreviewGeneration: Int = 0
+    internal var livePreviewRunnable: Runnable? = null
+    internal var copiedPillView: TextView? = null
 }

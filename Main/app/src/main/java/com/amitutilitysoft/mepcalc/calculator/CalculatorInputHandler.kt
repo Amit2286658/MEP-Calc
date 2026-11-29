@@ -83,6 +83,7 @@ fun MainActivity.onKeyClicked(label: String) {
 
     when (label) {
         "AC" -> {
+            cancelLivePreview()
             val prevPrimary = binding.tvPrimaryDisplay.text?.toString().orEmpty()
             val prevSecondary = binding.tvSecondaryDisplay.text?.toString().orEmpty()
             expressionText = ""
@@ -342,6 +343,7 @@ internal fun MainActivity.onSmartBracketClicked() {
 }
 
 internal fun MainActivity.evaluateCurrent() {
+    cancelLivePreview()
     val fullDisplay = expressionText.trim()
     // "=" with nothing typed still runs the full engine round-trip on a zero expression so the
     // spring + result reveal always fire, instead of silently early-returning.

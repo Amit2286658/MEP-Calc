@@ -298,21 +298,34 @@ object InflationProvider {
         fromPeriod: Int,
         toPeriod: Int,
         maxPoints: Int = 48
-    ): FloatArray {
-        val baseCountry = countryCodeFor(base) ?: return FloatArray(0)
-        val quoteCountry = countryCodeFor(quote) ?: return FloatArray(0)
-        val baseIdx = seriesByCountry[baseCountry]?.monthlyIndex ?: return FloatArray(0)
-        val quoteIdx = seriesByCountry[quoteCountry]?.monthlyIndex ?: return FloatArray(0)
+    ): FloatArray = realChangeSeriesWithPeriods(base, quote, fromPeriod, toPeriod, maxPoints).first
+
+    /**
+     * Samples the cumulative relative-PPP real change (%) curve along with each sample's
+     * packed `YYYYMM` timestamp for interactive sparkline scrubbing.
+     */
+    fun realChangeSeriesWithPeriods(
+        base: String,
+        quote: String,
+        fromPeriod: Int,
+        toPeriod: Int,
+        maxPoints: Int = 48
+    ): Pair<FloatArray, IntArray> {
+        val empty = FloatArray(0) to IntArray(0)
+        val baseCountry = countryCodeFor(base) ?: return empty
+        val quoteCountry = countryCodeFor(quote) ?: return empty
+        val baseIdx = seriesByCountry[baseCountry]?.monthlyIndex ?: return empty
+        val quoteIdx = seriesByCountry[quoteCountry]?.monthlyIndex ?: return empty
 
         val fromYm = normalizePeriod(fromPeriod)
         val toYm = normalizePeriod(toPeriod)
-        if (toYm <= fromYm) return FloatArray(0)
+        if (toYm <= fromYm) return empty
 
-        val baseStartEntry = baseIdx.floorEntry(fromYm) ?: return FloatArray(0)
-        val quoteStartEntry = quoteIdx.floorEntry(fromYm) ?: return FloatArray(0)
+        val baseStartEntry = baseIdx.floorEntry(fromYm) ?: return empty
+        val quoteStartEntry = quoteIdx.floorEntry(fromYm) ?: return empty
         val baseStart = baseStartEntry.value
         val quoteStart = quoteStartEntry.value
-        if (baseStart <= 0.0 || quoteStart <= 0.0) return FloatArray(0)
+        if (baseStart <= 0.0 || quoteStart <= 0.0) return empty
 
         val timestamps = java.util.TreeSet<Int>()
         timestamps.add(fromYm)
@@ -320,26 +333,30 @@ object InflationProvider {
         timestamps.addAll(quoteIdx.subMap(fromYm, true, toYm, true).keys)
         timestamps.add(toYm)
 
-        val raw = ArrayList<Float>(timestamps.size)
+        val rawVals = ArrayList<Float>(timestamps.size)
+        val rawYms = ArrayList<Int>(timestamps.size)
         for (ym in timestamps) {
             val bVal = baseIdx.floorEntry(ym)?.value ?: continue
             val qVal = quoteIdx.floorEntry(ym)?.value ?: continue
             if (bVal <= 0.0 || qVal <= 0.0) continue
             val fb = bVal / baseStart
             val fq = qVal / quoteStart
-            raw.add(((fq / fb - 1.0) * 100.0).toFloat())
+            rawVals.add(((fq / fb - 1.0) * 100.0).toFloat())
+            rawYms.add(ym)
         }
-        if (raw.size < 2) return FloatArray(0)
-        if (raw.size <= maxPoints) return raw.toFloatArray()
+        if (rawVals.size < 2) return empty
+        if (rawVals.size <= maxPoints) return rawVals.toFloatArray() to rawYms.toIntArray()
 
         val limit = maxPoints.coerceAtLeast(2)
-        val out = FloatArray(limit)
-        val lastIdx = raw.size - 1
+        val outVals = FloatArray(limit)
+        val outYms = IntArray(limit)
+        val lastIdx = rawVals.size - 1
         for (i in 0 until limit) {
             val srcIdx = ((i.toLong() * lastIdx) / (limit - 1)).toInt()
-            out[i] = raw[srcIdx]
+            outVals[i] = rawVals[srcIdx]
+            outYms[i] = rawYms[srcIdx]
         }
-        return out
+        return outVals to outYms
     }
 
     /** Latest packed `YYYYMM` at or before [period] that has a reported CPI index, or `null`. */
