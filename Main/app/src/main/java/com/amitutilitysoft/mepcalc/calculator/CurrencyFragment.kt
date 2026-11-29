@@ -262,7 +262,6 @@ class CurrencyFragment : Fragment() {
                 updatePairCards()
                 updatePreviewAndRate()
                 scheduleRealTermsRefresh(force = true)
-                activity.displaySpringPulse(this, 0.08f)
                 animateSwapChoreography(dp)
             }
             setOnLongClickListener { true }
@@ -696,21 +695,47 @@ class CurrencyFragment : Fragment() {
         tvToName?.text = toInfo?.name ?: toCode
     }
 
+    /** Extracts a numeric amount from either a plain number or a `convert_fx(amount, ...)` call. */
+    private fun extractEnteredAmount(expr: String): Double? {
+        expr.toDoubleOrNull()?.let { return it }
+        for (fn in listOf("convert_fx(", "currency_convert(")) {
+            val idx = expr.indexOf(fn, ignoreCase = true)
+            if (idx >= 0) {
+                val open = idx + fn.length
+                val close = matchingParen(expr, open - 1) ?: continue
+                var depth = 1
+                var comma = -1
+                var i = open
+                while (i < close) {
+                    when (expr[i]) {
+                        '(' -> depth++
+                        ')' -> depth--
+                        ',' -> if (depth == 1) { comma = i; break }
+                    }
+                    i++
+                }
+                val rawAmt = (if (comma >= 0) expr.substring(open, comma) else expr.substring(open, close)).trim()
+                rawAmt.toDoubleOrNull()?.let { return it }
+            }
+        }
+        return null
+    }
+
     fun updatePreviewAndRate() {
         // Ordinary typing can shift the tracked call; re-anchor it (without rewriting
         // its arguments) so the next selector change still finds it.
         reanchorInsertedFxCall()
         val act = activity as? MainActivity
         val expr = act?.expressionText?.trim().orEmpty()
-        val typedVal = expr.toDoubleOrNull()
+        val typedVal = extractEnteredAmount(expr)
         if (typedVal != null && typedVal != 0.0) {
             val converted = CurrencyConverter.convert(typedVal, fromCode, toCode)
             val convStr = if (converted.isNaN()) "—" else formatCompact(converted)
-            tvRateStatus?.text = "${formatCompact(typedVal)} $fromCode ≈ $convStr $toCode • ${CurrencyConverter.lastProviderName}"
+            tvRateStatus?.text = "${formatCompact(typedVal)} $fromCode = $convStr $toCode"
         } else {
             val unitRate = CurrencyConverter.convert(1.0, fromCode, toCode)
             val rateStr = if (unitRate.isNaN()) "—" else formatCompact(unitRate)
-            tvRateStatus?.text = "1 $fromCode = $rateStr $toCode • ${CurrencyConverter.lastProviderName}"
+            tvRateStatus?.text = "1 $fromCode = $rateStr $toCode"
         }
         tvCallInfo?.text = if (containsEngineCurrencyCall(expr)) {
             expr.ifBlank { "0" }
@@ -817,7 +842,6 @@ class CurrencyFragment : Fragment() {
      */
     private fun reanchorInsertedFxCall() {
         val act = activity as? MainActivity ?: return
-        val tracked = insertedFxRange ?: return
         val text = act.expressionText
         val prefix = "convert_fx("
 
@@ -827,19 +851,29 @@ class CurrencyFragment : Fragment() {
             return matchingParen(text, start + prefix.length - 1)
         }
 
-        val trackedClose = closeOf(tracked.first)
-        if (trackedClose != null) {
-            insertedFxRange = tracked.first until (trackedClose + 1)
-            return
+        val tracked = insertedFxRange
+        if (tracked != null) {
+            val trackedClose = closeOf(tracked.first)
+            if (trackedClose != null) {
+                insertedFxRange = tracked.first until (trackedClose + 1)
+                return
+            }
         }
 
+        // Adopt an active convert_fx(...) even if insertedFxRange was cleared (e.g. after
+        // tab recreation or editing): prefer the call containing cursorPos, else nearest.
+        val anchorPos = tracked?.first ?: act.cursorPos.coerceIn(0, text.length)
         var search = text.indexOf(prefix)
         var bestStart = -1
         var bestDist = Int.MAX_VALUE
         while (search >= 0) {
             val close = closeOf(search)
             if (close != null) {
-                val dist = kotlin.math.abs(search - tracked.first)
+                if (act.cursorPos in search..(close + 1)) {
+                    bestStart = search
+                    break
+                }
+                val dist = kotlin.math.abs(search - anchorPos)
                 if (dist < bestDist) {
                     bestDist = dist
                     bestStart = search
@@ -865,7 +899,6 @@ class CurrencyFragment : Fragment() {
         reanchorInsertedFxCall()
         val range = insertedFxRange ?: return
         val key = currentSelectionKey()
-        if (key == insertedFxSelectionKey) return
 
         val text = act.expressionText
         val prefix = "convert_fx("
@@ -894,6 +927,10 @@ class CurrencyFragment : Fragment() {
         }
         val amount = if (comma >= 0) text.substring(open, comma) else text.substring(open, close)
         val newCall = "convert_fx($amount, \"$fromCode\", $fromYear, $fromMonth, \"$toCode\", $toYear, $toMonth)"
+        if (text.substring(start, close + 1) == newCall) {
+            insertedFxSelectionKey = key
+            return
+        }
         val oldLen = close + 1 - start
         val oldCursor = act.cursorPos
 
@@ -982,6 +1019,13 @@ class CurrencyFragment : Fragment() {
     private fun animateSwapChoreography(dp: (Float) -> Int) {
         btnSwap?.let { swap ->
             swap.animate().cancel()
+            // Always lock pivot to the button's geometric center so rotation stays in place.
+            if (swap.width > 0 && swap.height > 0) {
+                swap.pivotX = swap.width / 2f
+                swap.pivotY = swap.height / 2f
+            }
+            swap.scaleX = 1f
+            swap.scaleY = 1f
             swap.animate()
                 .rotationBy(180f)
                 .setDuration(320L)
@@ -2038,19 +2082,14 @@ class CurrencyFragment : Fragment() {
             isFocusable = true
             setOnClickListener { dismissKeypadDropdown() }
         }
-        // On Android 12+ (API 31+), live-blur only `keypadSheet` with GPU RenderEffect
-        // so `displaySection` stays 100% live and sharp without taking a static bitmap snapshot.
-        val useLiveKeypadBlur = Frost.isLiveBlurSupported()
-        keypadLiveBlurActive = useLiveKeypadBlur
-        val frostView: View? = if (useLiveKeypadBlur) {
-            null
-        } else {
-            Frost.frostedBackdropWithDisplayCutout(act, root, dp)?.also { fv ->
-                overlay.addView(fv, FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT
-                ))
-            }
+        // Frost the whole window with a feathered, unblurred cutout over the expression
+        // and answer displays, matching the Function Catalog's mini-keypad backdrop.
+        keypadLiveBlurActive = false
+        val frostView: View? = Frost.frostedBackdropWithDisplayCutout(act, root, dp)?.also { fv ->
+            overlay.addView(fv, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            ))
         }
         overlay.addView(
             panel,
@@ -2119,12 +2158,7 @@ class CurrencyFragment : Fragment() {
                     panel.alpha = (f / 0.22f).coerceIn(0f, 1f)
                     panel.translationY =
                         (if (showBelow) -10f * density else 10f * density) * (1f - f)
-                    val blurFrac = (f / 0.3f).coerceIn(0f, 1f)
-                    if (useLiveKeypadBlur) {
-                        Frost.setLiveBlurRadius(act.binding.keypadSheet, 12f * density * blurFrac)
-                    } else {
-                        frostView?.alpha = 0.92f * blurFrac
-                    }
+                    frostView?.alpha = 0.92f * (f / 0.3f).coerceIn(0f, 1f)
                 }
                 start()
                 keypadAnimators.add(this)

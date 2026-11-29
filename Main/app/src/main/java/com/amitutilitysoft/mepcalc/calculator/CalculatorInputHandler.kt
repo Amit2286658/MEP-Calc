@@ -2,11 +2,11 @@ package com.amitutilitysoft.mepcalc
 
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
-import android.animation.ArgbEvaluator
 import android.animation.ValueAnimator
-import android.graphics.Color
+import android.util.TypedValue
+import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
-import android.view.animation.OvershootInterpolator
+import android.widget.TextView
 import android.view.View
 import android.view.animation.LinearInterpolator
 
@@ -83,12 +83,26 @@ fun MainActivity.onKeyClicked(label: String) {
 
     when (label) {
         "AC" -> {
+            val prevPrimary = binding.tvPrimaryDisplay.text?.toString().orEmpty()
+            val prevSecondary = binding.tvSecondaryDisplay.text?.toString().orEmpty()
             expressionText = ""
             cursorPos = 0
             currentSecondaryFormula = "0.0"
-            binding.tvSecondaryDisplay.text = "0.0"
-            refreshPrimaryDisplay(pulse = true)
-            displaySpringPulse(binding.tvSecondaryDisplay, 0.035f)
+
+            if (prevPrimary != "0.0") {
+                animateDisplayTextSwap(binding.tvPrimaryDisplay, "0.0") {
+                    binding.tvPrimaryDisplay.setCursorPosition(3)
+                }
+            } else {
+                binding.tvPrimaryDisplay.text = "0.0"
+                binding.tvPrimaryDisplay.setCursorPosition(3)
+            }
+            if (prevSecondary != "0.0") {
+                animateDisplayTextSwap(binding.tvSecondaryDisplay, "0.0")
+            } else {
+                binding.tvSecondaryDisplay.text = "0.0"
+            }
+            (fragmentAt(5) as? CurrencyFragment)?.updatePreviewAndRate()
             return
         }
         "⌫" -> {
@@ -334,10 +348,7 @@ internal fun MainActivity.evaluateCurrent() {
     val evalExpr = fullDisplay.ifBlank { "0" }
     val blankEval = fullDisplay.isBlank()
 
-    binding.tvSecondaryDisplay.text = "$evalExpr ="
-
-    displaySpringPulse(binding.tvPrimaryDisplay, 0.05f)
-    displaySpringPulse(binding.tvSecondaryDisplay, 0.04f)
+    displaySpringPulse(binding.tvPrimaryDisplay, 0.04f)
 
     MathEngineManager.evaluate(evalExpr, isDegreeMode, lastAnswer) { outcome ->
         runOnUiThread {
@@ -354,8 +365,7 @@ internal fun MainActivity.evaluateCurrent() {
                 // Keep the expression on the primary display; the evaluated answer now
                 // lives on the answer line (and in lastAnswer for the Ans key).
                 refreshPrimaryDisplay(pulse = false)
-                binding.tvSecondaryDisplay.text = "${outcome.value}$unitTag"
-                playEqualsCommitTransition()
+                animateDisplayTextSwap(binding.tvSecondaryDisplay, "${outcome.value}$unitTag")
             } else {
                 val msg = outcome.error ?: "Unknown error"
                 val errLine = if (msg.length > 40) "⚠ ${msg.take(37)}…" else "Error: $msg"
@@ -368,63 +378,65 @@ internal fun MainActivity.evaluateCurrent() {
 }
 
 /**
- * Visual "commit" transition triggered when `=` succeeds: the primary expression
- * lifts subtly and settles while the evaluated answer glides up into the result
- * line with a crisp scale-in and brief accent color flash.
+ * Simultaneous cross-slide + cross-fade for display text updates (`=` answer and `AC` clear):
+ * a transient ghost copy of the old text slides out to the left while fading out, at the exact
+ * same time the new text slides in from the right while fading in.
  */
-internal fun MainActivity.playEqualsCommitTransition() {
+internal fun MainActivity.animateDisplayTextSwap(
+    target: TextView,
+    newText: String,
+    onAfterTextSet: (() -> Unit)? = null
+) {
+    val oldText = target.text?.toString().orEmpty()
+    val parent = target.parent as? ViewGroup
     val density = resources.displayMetrics.density
-    val pri = binding.tvPrimaryDisplay
-    val sec = binding.tvSecondaryDisplay
+    val slidePx = 32f * density
 
-    displayPulseAnimators.removeAll { (v, a) ->
-        if (v === pri || v === sec) { a.cancel(); true } else false
-    }
+    displayPulseAnimators.removeAll { (v, a) -> if (v === target) { a.cancel(); true } else false }
+    target.animate().cancel()
 
-    pri.animate().cancel()
-    pri.translationY = -4f * density
-    pri.animate()
-        .translationY(0f)
-        .setDuration(240L)
-        .setInterpolator(DecelerateInterpolator(1.7f))
-        .start()
-
-    if (sec.width > 0) {
-        sec.pivotX = sec.width.toFloat()
-        sec.pivotY = sec.height / 2f
-    }
-    sec.animate().cancel()
-    sec.translationY = 10f * density
-    sec.scaleX = 0.90f
-    sec.scaleY = 0.90f
-    sec.alpha = 0.25f
-    sec.animate()
-        .translationY(0f)
-        .scaleX(1f)
-        .scaleY(1f)
-        .alpha(1f)
-        .setDuration(260L)
-        .setInterpolator(OvershootInterpolator(1.15f))
-        .start()
-
-    val accent = Color.parseColor(if (isDarkMode) "#13959B" else "#F18977")
-    val baseSecondary = Color.parseColor(if (isDarkMode) "#8B95A0" else "#888888")
-    val evaluator = ArgbEvaluator()
-    val colorAnim = ValueAnimator.ofFloat(0f, 1f).apply {
-        duration = 380L
-        interpolator = DecelerateInterpolator(1.4f)
-        addUpdateListener { a ->
-            val f = a.animatedValue as Float
-            sec.setTextColor(evaluator.evaluate(f, accent, baseSecondary) as Int)
+    if (parent != null && target.width > 0 && target.height > 0 && oldText.isNotEmpty() && oldText != newText) {
+        val ghost = TextView(this).apply {
+            text = oldText
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, target.textSize)
+            typeface = target.typeface
+            setTextColor(target.currentTextColor)
+            gravity = target.gravity
+            textAlignment = target.textAlignment
+            includeFontPadding = target.includeFontPadding
+            fontFeatureSettings = target.fontFeatureSettings
+            maxLines = target.maxLines
+            setPadding(target.paddingLeft, target.paddingTop, target.paddingRight, target.paddingBottom)
+            isClickable = false
+            isFocusable = false
+            layoutParams = ViewGroup.LayoutParams(target.width, target.height)
+            x = target.x
+            y = target.y
+            alpha = target.alpha
         }
-        addListener(object : AnimatorListenerAdapter() {
-            override fun onAnimationEnd(animation: Animator) {
-                sec.setTextColor(baseSecondary)
-            }
-        })
-        start()
+        parent.addView(ghost)
+        ghost.animate()
+            .translationX(-slidePx)
+            .alpha(0f)
+            .setDuration(220L)
+            .setInterpolator(DecelerateInterpolator(1.6f))
+            .withEndAction { parent.removeView(ghost) }
+            .start()
     }
-    displayPulseAnimators.add(sec to colorAnim)
+
+    target.text = newText
+    onAfterTextSet?.invoke()
+    target.translationX = slidePx
+    target.translationY = 0f
+    target.scaleX = 1f
+    target.scaleY = 1f
+    target.alpha = 0f
+    target.animate()
+        .translationX(0f)
+        .alpha(1f)
+        .setDuration(240L)
+        .setInterpolator(DecelerateInterpolator(1.8f))
+        .start()
 }
 
 internal fun MainActivity.displaySpringPulse(view: View, bump: Float) {

@@ -1,8 +1,12 @@
 package com.amitutilitysoft.mepcalc
 
 import android.graphics.Bitmap
+import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.graphics.RenderEffect
 import android.graphics.Shader
@@ -209,10 +213,19 @@ object Frost {
             dispMr.visibility = origMrVis
         } ?: return null
 
-        val outerPath = Path()
-        val holePath = Path()
         val cutoutRect = RectF()
+        val featherPx = dp(18f).toFloat().coerceAtLeast(1f)
+        val erasePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF000000.toInt()
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+            maskFilter = BlurMaskFilter(featherPx, BlurMaskFilter.Blur.NORMAL)
+        }
         return object : ImageView(act) {
+            init {
+                // Software layer ensures BlurMaskFilter + DST_OUT feather smoothly on every GPU.
+                setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+            }
+
             override fun onDraw(canvas: Canvas) {
                 if (dispPri.width > 0 && dispSec.width > 0 && width > 0 && height > 0) {
                     val priLoc = IntArray(2)
@@ -221,27 +234,25 @@ object Frost {
                     dispPri.getLocationInWindow(priLoc)
                     dispSec.getLocationInWindow(secLoc)
                     getLocationInWindow(selfLoc)
-                    val leftB = (minOf(priLoc[0], secLoc[0]) - selfLoc[0] - dp(12f)).toFloat()
-                    val topB = (minOf(priLoc[1], secLoc[1]) - selfLoc[1] - dp(10f)).toFloat()
-                    val rightB = (maxOf(priLoc[0] + dispPri.width, secLoc[0] + dispSec.width) - selfLoc[0] + dp(12f)).toFloat()
-                    val bottomB = (maxOf(priLoc[1] + dispPri.height, secLoc[1] + dispSec.height) - selfLoc[1] + dp(10f)).toFloat()
+                    // Expand slightly so the glyphs sit inside the 100%-clear core while
+                    // the outer 18dp feathers smoothly into the surrounding frost.
+                    val padH = dp(18f)
+                    val padV = dp(16f)
+                    val leftB = (minOf(priLoc[0], secLoc[0]) - selfLoc[0] - padH).toFloat()
+                    val topB = (minOf(priLoc[1], secLoc[1]) - selfLoc[1] - padV).toFloat()
+                    val rightB = (maxOf(priLoc[0] + dispPri.width, secLoc[0] + dispSec.width) - selfLoc[0] + padH).toFloat()
+                    val bottomB = (maxOf(priLoc[1] + dispPri.height, secLoc[1] + dispSec.height) - selfLoc[1] + padV).toFloat()
                     cutoutRect.set(
-                        leftB.coerceIn(0f, width.toFloat()),
-                        topB.coerceIn(0f, height.toFloat()),
-                        rightB.coerceIn(0f, width.toFloat()),
-                        bottomB.coerceIn(0f, height.toFloat())
+                        leftB.coerceIn(-featherPx, width.toFloat() + featherPx),
+                        topB.coerceIn(-featherPx, height.toFloat() + featherPx),
+                        rightB.coerceIn(-featherPx, width.toFloat() + featherPx),
+                        bottomB.coerceIn(-featherPx, height.toFloat() + featherPx)
                     )
-                    outerPath.reset()
-                    outerPath.addRect(0f, 0f, width.toFloat(), height.toFloat(), Path.Direction.CW)
-                    holePath.reset()
-                    val r = dp(10f).toFloat()
-                    holePath.addRoundRect(cutoutRect, r, r, Path.Direction.CW)
-                    outerPath.op(holePath, Path.Op.DIFFERENCE)
-
-                    val saveCount = canvas.save()
-                    canvas.clipPath(outerPath)
+                    val layer = canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
                     super.onDraw(canvas)
-                    canvas.restoreToCount(saveCount)
+                    val r = dp(16f).toFloat()
+                    canvas.drawRoundRect(cutoutRect, r, r, erasePaint)
+                    canvas.restoreToCount(layer)
                 } else {
                     super.onDraw(canvas)
                 }

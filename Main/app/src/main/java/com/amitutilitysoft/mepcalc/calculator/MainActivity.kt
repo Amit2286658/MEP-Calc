@@ -815,9 +815,7 @@ class MainActivity : AppCompatActivity() {
 
     fun evaluateCurrencyConversion(amountExpr: String, fromCode: String, toCode: String) {
         val callText = "currency_convert(${amountExpr.ifBlank { "0" }}, \"$fromCode\", \"$toCode\")"
-        binding.tvSecondaryDisplay.text = "$callText ="
-        displaySpringPulse(binding.tvPrimaryDisplay, 0.05f)
-        displaySpringPulse(binding.tvSecondaryDisplay, 0.04f)
+        displaySpringPulse(binding.tvPrimaryDisplay, 0.04f)
 
         MathEngineManager.evaluateCurrencyConversion(
             amountExpr = amountExpr,
@@ -837,8 +835,7 @@ class MainActivity : AppCompatActivity() {
                     // The typed amount stays on the primary display; the converted
                     // answer goes to the answer line, exactly like the main = key.
                     refreshPrimaryDisplay(pulse = false)
-                    binding.tvSecondaryDisplay.text = "${outcome.value} [${outcome.unit}]"
-                    playEqualsCommitTransition()
+                    animateDisplayTextSwap(binding.tvSecondaryDisplay, "${outcome.value} [${outcome.unit}]")
                 } else {
                     val msg = outcome.error ?: "Conversion error"
                     val errLine = if (msg.length > 40) "⚠ ${msg.take(37)}…" else "Error: $msg"
