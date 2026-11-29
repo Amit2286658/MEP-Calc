@@ -254,6 +254,164 @@ fun MainActivity.showAboutInfoWindow() {
     }
     scrollContent.addView(tvDesc)
 
+    // Section 0: Background Atmosphere & Effects (On/Off + Light/Dark effect picker)
+    val atmoBox = makeSectionBox()
+    var atmoEnabled = prefs.getBoolean("atmosphere_enabled", true)
+    var selLight = LightAtmosphere.fromKey(prefs.getString("atmosphere_light", LightAtmosphere.WINDY_LEAVES.key))
+    var selDark = DarkAtmosphere.fromKey(prefs.getString("atmosphere_dark", DarkAtmosphere.WINTER_SNOW.key))
+
+    val atmoHeader = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(8f) }
+    }
+    val tvAtmoTitle = makeSectionTitle("Background Atmosphere").apply {
+        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+    }
+    val btnAtmoToggle = TextView(this).apply {
+        textSize = 11.5f
+        setTypeface(typeface, Typeface.BOLD)
+        gravity = Gravity.CENTER
+        setPadding(dp(12f), dp(4f), dp(12f), dp(4f))
+        isClickable = true
+        isFocusable = true
+    }
+    atmoHeader.addView(tvAtmoTitle)
+    atmoHeader.addView(btnAtmoToggle)
+    atmoBox.addView(atmoHeader)
+
+    val lightChips = mutableListOf<Pair<LightAtmosphere, TextView>>()
+    val darkChips = mutableListOf<Pair<DarkAtmosphere, TextView>>()
+
+    fun styleChoiceChip(tv: TextView, selected: Boolean, active: Boolean) {
+        val bg = if (selected && active) accentColor else codeBg
+        val txt = if (selected && active) Color.WHITE else if (active) primaryText else secondaryText
+        val brd = if (selected && active) accentColor else strokeColor
+        tv.setTextColor(txt)
+        tv.alpha = if (active) 1f else 0.5f
+        tv.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 12f * density
+            setColor(bg)
+            setStroke(dp(1f).coerceAtLeast(1), brd)
+        }
+    }
+
+    fun refreshAtmoControls() {
+        btnAtmoToggle.text = if (atmoEnabled) "ON" else "OFF"
+        btnAtmoToggle.setTextColor(if (atmoEnabled) Color.WHITE else secondaryText)
+        btnAtmoToggle.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 12f * density
+            setColor(if (atmoEnabled) accentColor else codeBg)
+            setStroke(dp(1f).coerceAtLeast(1), if (atmoEnabled) accentColor else strokeColor)
+        }
+        lightChips.forEach { (mode, tv) -> styleChoiceChip(tv, mode == selLight, atmoEnabled) }
+        darkChips.forEach { (mode, tv) -> styleChoiceChip(tv, mode == selDark, atmoEnabled) }
+    }
+
+    fun applyAtmoSelection() {
+        prefs.edit()
+            .putBoolean("atmosphere_enabled", atmoEnabled)
+            .putString("atmosphere_light", selLight.key)
+            .putString("atmosphere_dark", selDark.key)
+            .apply()
+        refreshAtmoControls()
+        applyThemeColors(isDarkMode)
+    }
+
+    btnAtmoToggle.setOnClickListener {
+        atmoEnabled = !atmoEnabled
+        applyAtmoSelection()
+    }
+
+    atmoBox.addView(TextView(this).apply {
+        text = "Light theme"
+        textSize = 11f
+        setTextColor(secondaryText)
+        setTypeface(typeface, Typeface.BOLD)
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(4f) }
+    })
+    val lightRow = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(8f) }
+    }
+    LightAtmosphere.values().forEachIndexed { idx, mode ->
+        val chip = TextView(this).apply {
+            text = mode.label
+            textSize = 11.5f
+            setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(dp(10f), dp(6f), dp(10f), dp(6f))
+            isClickable = true
+            isFocusable = true
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                if (idx > 0) marginStart = dp(6f)
+            }
+            setOnClickListener {
+                selLight = mode
+                if (!atmoEnabled) atmoEnabled = true
+                applyAtmoSelection()
+            }
+        }
+        lightChips.add(mode to chip)
+        lightRow.addView(chip)
+    }
+    atmoBox.addView(lightRow)
+
+    atmoBox.addView(TextView(this).apply {
+        text = "Dark theme"
+        textSize = 11f
+        setTextColor(secondaryText)
+        setTypeface(typeface, Typeface.BOLD)
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(4f) }
+    })
+    val darkRow = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+    }
+    DarkAtmosphere.values().forEachIndexed { idx, mode ->
+        val chip = TextView(this).apply {
+            text = mode.label
+            textSize = 10.8f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(dp(6f), dp(6f), dp(6f), dp(6f))
+            isClickable = true
+            isFocusable = true
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                if (idx > 0) marginStart = dp(5f)
+            }
+            setOnClickListener {
+                selDark = mode
+                if (!atmoEnabled) atmoEnabled = true
+                applyAtmoSelection()
+            }
+        }
+        darkChips.add(mode to chip)
+        darkRow.addView(chip)
+    }
+    atmoBox.addView(darkRow)
+    refreshAtmoControls()
+    scrollContent.addView(atmoBox)
+
     // Section A: Highlights box
     val detailsBox = makeSectionBox()
     detailsBox.addView(makeSectionTitle("Core Highlights"))

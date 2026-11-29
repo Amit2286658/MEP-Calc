@@ -76,8 +76,22 @@ internal fun MainActivity.applyThemeColors(dark: Boolean) {
         isAppearanceLightNavigationBars = !dark
     }
 
-    binding.rootFrame.setBackgroundColor(Color.parseColor(sheetBg))
-    binding.calculatorContainer.setBackgroundColor(Color.parseColor(displayBg))
+    val atmosphereEnabled = prefs.getBoolean("atmosphere_enabled", true)
+    val lightAtmo = LightAtmosphere.fromKey(prefs.getString("atmosphere_light", LightAtmosphere.WINDY_LEAVES.key))
+    val darkAtmo = DarkAtmosphere.fromKey(prefs.getString("atmosphere_dark", DarkAtmosphere.WINTER_SNOW.key))
+
+    binding.rootFrame.setBackgroundColor(Color.parseColor(displayBg))
+    binding.calculatorContainer.setBackgroundColor(
+        if (atmosphereEnabled) Color.TRANSPARENT else Color.parseColor(displayBg)
+    )
+    binding.winterFrostView.setKeypadBlurTarget(binding.keypadSheet)
+    binding.winterFrostView.configure(
+        dark = dark,
+        enabled = atmosphereEnabled,
+        light = lightAtmo,
+        darkStyle = darkAtmo,
+        accent = Color.parseColor(accentColor)
+    )
     binding.displaySection.background = DisplayAmbientWashDrawable(
         accentColor = Color.parseColor(accentColor),
         isDark = dark
@@ -119,7 +133,6 @@ internal fun MainActivity.applyThemeColors(dark: Boolean) {
         setColor(Color.parseColor(pillBg))
         setStroke(strokePx, Color.parseColor(if (dark) "#26464A" else "#F2C5BC"))
     }
-    binding.winterFrostView.setTheme(dark)
     binding.tvPrimaryDisplay.setTextColor(Color.parseColor(primaryText))
     binding.tvPrimaryDisplay.setCursorColor(Color.parseColor(accentColor))
     binding.tvPrimaryDisplay.setSyntaxTheme(Color.parseColor(accentColor), dark)
@@ -140,7 +153,17 @@ internal fun MainActivity.applyThemeColors(dark: Boolean) {
         } else {
             floatArrayOf(topRadius, topRadius, topRadius, topRadius, 0f, 0f, 0f, 0f)
         }
-        setColor(Color.parseColor(sheetBg))
+        val baseSheet = Color.parseColor(sheetBg)
+        if (atmosphereEnabled) {
+            setColor(Color.argb(
+                if (dark) 210 else 206,
+                Color.red(baseSheet),
+                Color.green(baseSheet),
+                Color.blue(baseSheet)
+            ))
+        } else {
+            setColor(baseSheet)
+        }
     }
 
     updateTabIndicators()
