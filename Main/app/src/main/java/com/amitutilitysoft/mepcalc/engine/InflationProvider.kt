@@ -15,15 +15,16 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
- * IMF monthly CPI provider & host extern backing for the C11 Math Engine `[inflation]` patch.
+ * BIS monthly CPI provider & host extern backing for the C11 Math Engine `[inflation]` patch.
  *
  * The engine patch (`assets/patches/inflation.math`) owns all of the real-terms maths:
  * cumulative inflation, CPI factors, relative-PPP appreciation/depreciation, and
  * inflation-adjusted cross-currency conversion. It calls the single host extern
  * `@cpi_ratio(currency, fromPeriod, toPeriod)`; this object supplies that ratio from
- * the IMF SDMX 3.0 Consumer Price Index dataset (`IMF.STA/CPI`, monthly index `IX`),
- * falling back to quarterly IMF CPI (`Q`) and then World Bank annual (`FP.CPI.TOTL.ZG`)
- * only for economies absent from the IMF monthly feed.
+ * the Bank for International Settlements (BIS) open, keyless SDMX REST API v2
+ * (`BIS:WS_LONG_CPI`, monthly spliced consumer price index, `2010 = 100`), falling
+ * back per-economy to the World Bank annual series (`FP.CPI.TOTL.ZG`) only for
+ * economies not covered by the BIS monthly feed.
  *
  * Period encoding:
  * - 6-digit packed `YYYYMM` (`year * 100 + month`, e.g. `202610` = Oct 2026) for monthly lookups.
@@ -32,21 +33,20 @@ import java.util.concurrent.TimeUnit
  *   via `floorKey` to the newest available observation at or before that month).
  *
  * Design notes:
- * - **No hardcoded inflation.** Monthly CPI index levels come from the IMF SDMX 3.0 API and
- *   are cached on disk (`filesDir/inflation_imf_cpi_cache.json`) for offline use.
+ * - **No API key required.** BIS `stats.bis.org/api/v2` is completely open and serves
+ *   single-base-year (`2010 = 100`) spliced monthly CPI series for 60+ economies.
+ * - **No hardcoded inflation.** Monthly CPI index levels come from the BIS API and are
+ *   cached on disk (`filesDir/inflation_bis_cpi_cache.json`) for offline use.
  * - **Synchronous extern, asynchronous fetch.** The JNI callback runs on the engine worker and
  *   must never block, so [cpiRatio] only reads the in-memory table and returns `-1.0` when the
  *   requested currency/period is not cached yet. The UI calls [ensureDataAsync] first and only
  *   evaluates the patch once the data is present.
- * - **Strict series isolation.** Every SDMX CSV row is bucketed by its full series identity
- *   (all dimension columns except time/value/status) so different base years or index variants
- *   are never merged into the same `TreeMap`.
  */
 object InflationProvider {
 
     private const val TAG = "InflationProvider"
-    private const val CACHE_FILE_NAME = "inflation_imf_cpi_cache.json"
-    private const val CACHE_VERSION = 3
+    private const val CACHE_FILE_NAME = "inflation_bis_cpi_cache.json"
+    private const val CACHE_VERSION = 4
     private const val CACHE_TTL_MS = 3L * 24L * 60L * 60L * 1000L // 3 days
     private const val RETRY_BACKOFF_MS = 6L * 60L * 60L * 1000L // 6 hours after a failed fetch
     private const val CONNECT_TIMEOUT_MS = 5_000L
@@ -57,27 +57,22 @@ object InflationProvider {
     const val EXTERN_NAME = "cpi_ratio"
 
     /** Default human-readable attribution shown in the Currency tab. */
-    const val SOURCE_LABEL = "IMF CPI"
+    const val SOURCE_LABEL = "BIS Monthly CPI"
 
-    private const val SOURCE_IMF = "IMF"
+    private const val SOURCE_BIS = "BIS"
     private const val SOURCE_WB = "WB"
 
     /**
-     * IMF SDMX 3.0 public REST endpoint for monthly Consumer Price Index (`IMF.STA/CPI`).
-     * Dimensions: `COUNTRY.INDEX_TYPE.COICOP_1999.TYPE_OF_TRANSFORMATION.FREQUENCY`
-     * - `~` selects the latest published dataflow version.
-     * - `CPI` = Consumer Price Index, `_T` = All items, `IX` = Index level, `M` = Monthly.
+     * BIS open SDMX REST v2 endpoint for Long Consumer Prices (`WS_LONG_CPI`, v1.0).
+     * Key format: `{FREQ}.{REF_AREA}.{UNIT_MEASURE}`
+     * - `M` = Monthly
+     * - `{ISO2_LIST}` = `+`-joined ISO 3166-1 alpha-2 codes (`US`, `IN`, `XM` for Euro Area, etc.)
+     * - `628` = Index, 2010 = 100 (spliced continuous series)
      */
-    private const val IMF_CPI_MONTHLY_URL =
-        "https://api.imf.org/external/sdmx/3.0/data/dataflow/IMF.STA/CPI/~/" +
-            "%s.CPI._T.IX.M?c[TIME_PERIOD]=ge:%d-M01"
+    private const val BIS_CPI_MONTHLY_URL =
+        "https://stats.bis.org/api/v2/data/dataflow/BIS/WS_LONG_CPI/1.0/M.%s.628?startPeriod=%d-01"
 
-    /** Secondary IMF query for quarterly-only economies (e.g. historical AUS/NZL). */
-    private const val IMF_CPI_QUARTERLY_URL =
-        "https://api.imf.org/external/sdmx/3.0/data/dataflow/IMF.STA/CPI/~/" +
-            "%s.CPI._T.IX.Q?c[TIME_PERIOD]=ge:%d-Q1"
-
-    /** Per-economy fallback if an economy has no IMF monthly/quarterly CPI series. */
+    /** Per-economy fallback if an economy is outside BIS's 60-country monthly coverage. */
     private const val WORLDBANK_URL =
         "https://api.worldbank.org/v2/country/%s/indicator/FP.CPI.TOTL.ZG" +
             "?format=json&date=%d:%d&per_page=20000"
@@ -103,44 +98,33 @@ object InflationProvider {
     @Volatile
     private var appContext: Context? = null
 
-    /** ISO 4217 currency -> IMF SDMX 3.0 ISO3 / aggregate economy code. */
-    private val imfCountryByCurrency = mapOf(
-        "USD" to "USA", "INR" to "IND", "EUR" to "G163", "GBP" to "GBR", "JPY" to "JPN",
-        "CNY" to "CHN", "AUD" to "AUS", "CAD" to "CAN", "CHF" to "CHE", "SGD" to "SGP",
-        "HKD" to "HKG", "NZD" to "NZL", "KRW" to "KOR", "SEK" to "SWE", "NOK" to "NOR",
-        "DKK" to "DNK", "MXN" to "MEX", "BRL" to "BRA", "ZAR" to "ZAF", "RUB" to "RUS",
-        "TRY" to "TUR", "AED" to "ARE", "SAR" to "SAU", "THB" to "THA", "MYR" to "MYS",
-        "IDR" to "IDN", "PHP" to "PHL", "PLN" to "POL", "TWD" to "TWN", "VND" to "VNM",
-        "EGP" to "EGY", "PKR" to "PAK", "BDT" to "BGD", "LKR" to "LKA", "NPR" to "NPL",
-        "NGN" to "NGA", "KES" to "KEN", "GHS" to "GHA", "ARS" to "ARG", "CLP" to "CHL",
-        "COP" to "COL", "PEN" to "PER", "ILS" to "ISR", "QAR" to "QAT", "KWD" to "KWT",
-        "BHD" to "BHR", "OMR" to "OMN", "CZK" to "CZE", "HUF" to "HUN", "RON" to "ROU",
-        "BGN" to "BGR", "ISK" to "ISL", "UAH" to "UKR", "KZT" to "KAZ", "MAD" to "MAR"
+    /** ISO 4217 currency -> BIS `REF_AREA` code (ISO2, or `XM` for Euro Area). */
+    private val bisCountryByCurrency = mapOf(
+        "USD" to "US", "INR" to "IN", "EUR" to "XM", "GBP" to "GB", "JPY" to "JP",
+        "CNY" to "CN", "AUD" to "AU", "CAD" to "CA", "CHF" to "CH", "SGD" to "SG",
+        "HKD" to "HK", "NZD" to "NZ", "KRW" to "KR", "SEK" to "SE", "NOK" to "NO",
+        "DKK" to "DK", "MXN" to "MX", "BRL" to "BR", "ZAR" to "ZA", "RUB" to "RU",
+        "TRY" to "TR", "AED" to "AE", "SAR" to "SA", "THB" to "TH", "MYR" to "MY",
+        "IDR" to "ID", "PHP" to "PH", "PLN" to "PL", "TWD" to "TW", "VND" to "VN",
+        "EGP" to "EG", "PKR" to "PK", "BDT" to "BD", "LKR" to "LK", "NPR" to "NP",
+        "NGN" to "NG", "KES" to "KE", "GHS" to "GH", "ARS" to "AR", "CLP" to "CL",
+        "COP" to "CO", "PEN" to "PE", "ILS" to "IL", "QAR" to "QA", "KWD" to "KW",
+        "BHD" to "BH", "OMR" to "OM", "CZK" to "CZ", "HUF" to "HU", "RON" to "RO",
+        "BGN" to "BG", "ISK" to "IS", "UAH" to "UA", "KZT" to "KZ", "MAD" to "MA"
     )
 
-    /** Fallback World Bank economy code keyed by the IMF code above. */
-    private val wbCodeByImfCountry = mapOf(
-        "USA" to "US", "IND" to "IN", "G163" to "EMU", "GBR" to "GB", "JPN" to "JP",
-        "CHN" to "CN", "AUS" to "AU", "CAN" to "CA", "CHE" to "CH", "SGP" to "SG",
-        "HKG" to "HK", "NZL" to "NZ", "KOR" to "KR", "SWE" to "SE", "NOR" to "NO",
-        "DNK" to "DK", "MEX" to "MX", "BRA" to "BR", "ZAF" to "ZA", "RUS" to "RU",
-        "TUR" to "TR", "ARE" to "AE", "SAU" to "SA", "THA" to "TH", "MYS" to "MY",
-        "IDN" to "ID", "PHL" to "PH", "POL" to "PL", "TWN" to "TW", "VND" to "VN",
-        "EGY" to "EG", "PAK" to "PK", "BGD" to "BD", "LKA" to "LK", "NPL" to "NP",
-        "NGA" to "NG", "KEN" to "KE", "GHA" to "GH", "ARG" to "AR", "CHL" to "CL",
-        "COL" to "CO", "PER" to "PE", "ISR" to "IL", "QAT" to "QA", "KWT" to "KW",
-        "BHR" to "BH", "OMN" to "OM", "CZE" to "CZ", "HUN" to "HU", "ROU" to "RO",
-        "BGR" to "BG", "ISL" to "IS", "UKR" to "UA", "KAZ" to "KZ", "MAR" to "MA"
-    )
+    /** Maps BIS `REF_AREA` to World Bank economy code when fallback is needed. */
+    private fun wbCodeForBisCountry(bisCode: String): String =
+        if (bisCode == "XM") "EMU" else bisCode
 
     private data class CountryCpi(
         /** CPI index level keyed by packed `YYYYMM` (`year * 100 + month`). */
         val monthlyIndex: TreeMap<Int, Double>,
         val fetchedAtMs: Long,
-        val source: String = SOURCE_IMF
+        val source: String = SOURCE_BIS
     )
 
-    /** IMF economy code -> monthly CPI index series. */
+    /** BIS economy code -> monthly CPI index series. */
     private val seriesByCountry = ConcurrentHashMap<String, CountryCpi>()
 
     /** Last failed fetch attempt per economy, to avoid hammering an unreachable API. */
@@ -171,7 +155,7 @@ object InflationProvider {
     }
 
     fun countryCodeFor(currency: String): String? =
-        imfCountryByCurrency[currency.trim().uppercase(Locale.US)]
+        bisCountryByCurrency[currency.trim().uppercase(Locale.US)]
 
     fun isSupported(currency: String): Boolean = countryCodeFor(currency) != null
 
@@ -181,9 +165,9 @@ object InflationProvider {
             .mapNotNull { seriesByCountry[it]?.source }
             .toSet()
         return when {
-            sources.isEmpty() || sources == setOf(SOURCE_IMF) -> SOURCE_LABEL
+            sources.isEmpty() || sources == setOf(SOURCE_BIS) -> SOURCE_LABEL
             sources == setOf(SOURCE_WB) -> "World Bank CPI (annual fallback)"
-            else -> "IMF / World Bank CPI"
+            else -> "BIS / World Bank CPI"
         }
     }
 
@@ -395,9 +379,9 @@ object InflationProvider {
         System.currentTimeMillis() - data.fetchedAtMs > CACHE_TTL_MS
 
     /**
-     * Fetches the requested economies from IMF SDMX 3.0 (`IMF.STA/CPI`, monthly first,
-     * then quarterly for any missing economy), falling back to World Bank annual CPI
-     * only for economies absent from the IMF responses.
+     * Fetches the requested economies from BIS SDMX REST v2 (`WS_LONG_CPI`, monthly
+     * index `2010 = 100`), falling back per-economy to World Bank annual CPI only
+     * when an economy is outside BIS coverage.
      */
     private fun fetchCountries(countries: List<String>, onDone: ((Boolean) -> Unit)?) {
         if (countries.isEmpty()) {
@@ -417,40 +401,28 @@ object InflationProvider {
                 return
             }
 
-            // 1. Primary: IMF SDMX 3.0 monthly CPI index (CPI._T.IX.M)
-            val imfMonthly = fetchImfCpi(toFetch, IMF_CPI_MONTHLY_URL)
-            imfMonthly.forEach { (country, series) ->
+            // 1. Primary: BIS open SDMX v2 monthly CPI (M.{COUNTRIES}.628)
+            val bisMonthly = fetchBisMonthlyCpi(toFetch)
+            bisMonthly.forEach { (country, series) ->
                 if (series.isNotEmpty()) {
-                    seriesByCountry[country] = CountryCpi(TreeMap(series), now, SOURCE_IMF)
+                    seriesByCountry[country] = CountryCpi(TreeMap(series), now, SOURCE_BIS)
                     lastFailureMs.remove(country)
                 }
             }
 
-            // 2. Secondary: IMF SDMX 3.0 quarterly CPI index for quarterly-only economies (e.g. AUS/NZL)
-            val missingAfterMonthly = toFetch.filter { imfMonthly[it].isNullOrEmpty() }
-            if (missingAfterMonthly.isNotEmpty()) {
-                val imfQuarterly = fetchImfCpi(missingAfterMonthly, IMF_CPI_QUARTERLY_URL)
-                imfQuarterly.forEach { (country, series) ->
+            // 2. Fallback: World Bank annual CPI only for economies outside BIS monthly coverage
+            val missingAfterBis = toFetch.filter { seriesByCountry[it]?.monthlyIndex?.isEmpty() != false }
+            if (missingAfterBis.isNotEmpty()) {
+                val wbParsed = fetchWorldBankFallback(missingAfterBis)
+                wbParsed.forEach { (bisCountry, series) ->
                     if (series.isNotEmpty()) {
-                        seriesByCountry[country] = CountryCpi(TreeMap(series), now, SOURCE_IMF)
-                        lastFailureMs.remove(country)
+                        seriesByCountry[bisCountry] = CountryCpi(TreeMap(series), now, SOURCE_WB)
+                        lastFailureMs.remove(bisCountry)
                     }
                 }
             }
 
-            // 3. Tertiary: World Bank annual CPI only if IMF returned no series for an economy
-            val missingAfterImf = toFetch.filter { seriesByCountry[it]?.monthlyIndex.isNullOrEmpty() }
-            if (missingAfterImf.isNotEmpty()) {
-                val wbParsed = fetchWorldBankFallback(missingAfterImf)
-                wbParsed.forEach { (imfCountry, series) ->
-                    if (series.isNotEmpty()) {
-                        seriesByCountry[imfCountry] = CountryCpi(TreeMap(series), now, SOURCE_WB)
-                        lastFailureMs.remove(imfCountry)
-                    }
-                }
-            }
-
-            val stillMissing = toFetch.filter { seriesByCountry[it]?.monthlyIndex.isNullOrEmpty() }
+            val stillMissing = toFetch.filter { seriesByCountry[it]?.monthlyIndex?.isEmpty() != false }
             stillMissing.forEach { lastFailureMs[it] = now }
             if (stillMissing.isNotEmpty()) {
                 Log.w(TAG, "No CPI series returned for $stillMissing")
@@ -461,57 +433,53 @@ object InflationProvider {
             }
             onDone?.invoke(countries.any { seriesByCountry[it]?.monthlyIndex?.isNotEmpty() == true })
         } catch (t: Throwable) {
-            Log.w(TAG, "IMF CPI fetch failed", t)
+            Log.w(TAG, "BIS CPI fetch failed", t)
             val now = System.currentTimeMillis()
             countries.forEach { lastFailureMs[it] = now }
             onDone?.invoke(false)
         }
     }
 
-    private fun fetchImfCpi(
-        countries: List<String>,
-        urlTemplate: String
-    ): Map<String, TreeMap<Int, Double>> {
+    private fun fetchBisMonthlyCpi(countries: List<String>): Map<String, TreeMap<Int, Double>> {
         val url = String.format(
             Locale.US,
-            urlTemplate,
+            BIS_CPI_MONTHLY_URL,
             countries.joinToString("+"),
             FIRST_YEAR
         )
         val request = Request.Builder()
             .url(url)
-            .header("Accept", "text/csv")
+            .header("Accept", "application/vnd.sdmx.data+csv;version=1.0.0")
             .header("User-Agent", "MEPCalc/1.0 (Android; +https://github.com/Amit2286658/MEP-Calc)")
             .build()
 
         return runCatching {
             httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    Log.w(TAG, "IMF SDMX HTTP ${response.code} for $url")
-                    return@use emptyMap()
+                    Log.w(TAG, "BIS SDMX HTTP ${response.code} for $url")
+                    return@use emptyMap<String, TreeMap<Int, Double>>()
                 }
                 val body = response.body?.string().orEmpty()
-                parseImfSdmxCsv(body)
+                parseSdmxCsv(body)
             }
         }.getOrElse {
-            Log.w(TAG, "IMF SDMX request error for $countries", it)
-            emptyMap()
+            Log.w(TAG, "BIS SDMX request error for $countries", it)
+            emptyMap<String, TreeMap<Int, Double>>()
         }
     }
 
     /**
-     * Parses an IMF SDMX 3.0 CSV response (`Accept: text/csv`) into `country -> (YYYYMM -> index)`.
-     * Buckets observations by full series identity (all non-time/non-value/non-status columns)
-     * so different base years or index variants are never mixed, then selects the coherent series
-     * per country that reaches the latest period (breaking ties by observation count).
+     * Parses an SDMX-CSV 1.0.0 response into `country -> (YYYYMM -> index)`.
+     * Buckets observations by full series identity so distinct series are never mixed,
+     * then selects the coherent series per country reaching the latest period.
      */
-    internal fun parseImfSdmxCsv(body: String): Map<String, TreeMap<Int, Double>> {
+    internal fun parseSdmxCsv(body: String): Map<String, TreeMap<Int, Double>> {
         if (body.isBlank()) return emptyMap()
         val lines = body.lineSequence().filter { it.isNotBlank() }.iterator()
         if (!lines.hasNext()) return emptyMap()
 
         val header = parseCsvLine(lines.next()).map { it.trim().uppercase(Locale.US) }
-        val colCountry = header.indexOfFirst { it == "COUNTRY" || it == "REF_AREA" }
+        val colCountry = header.indexOfFirst { it == "REF_AREA" || it == "COUNTRY" }
         val colTime = header.indexOfFirst { it == "TIME_PERIOD" }
         val colValue = header.indexOfFirst { it == "OBS_VALUE" }
         if (colCountry < 0 || colTime < 0 || colValue < 0) return emptyMap()
@@ -520,7 +488,6 @@ object InflationProvider {
             idx != colCountry && header[idx] !in NON_SERIES_KEY_COLS
         }
 
-        // country -> fullSeriesKey -> (YYYYMM -> index)
         val buckets = HashMap<String, HashMap<String, TreeMap<Int, Double>>>()
 
         while (lines.hasNext()) {
@@ -532,7 +499,7 @@ object InflationProvider {
             if (value <= 0.0 || value.isNaN() || value.isInfinite()) continue
 
             val timeRaw = cols[colTime].trim().uppercase(Locale.US)
-            val ym = parseImfTimePeriod(timeRaw) ?: continue
+            val ym = parseTimePeriod(timeRaw) ?: continue
 
             val seriesKey = buildString {
                 for (k in keyCols) {
@@ -557,8 +524,8 @@ object InflationProvider {
         return out
     }
 
-    /** Parses IMF SDMX time strings: `2025-M01`, `2025-01`, `2025-Q1`..`2025-Q4`. */
-    internal fun parseImfTimePeriod(raw: String): Int? {
+    /** Parses SDMX time strings: `2026-10`, `2026-M10`, `2026-Q3`. */
+    internal fun parseTimePeriod(raw: String): Int? {
         val dash = raw.indexOf('-')
         if (dash != 4 || raw.length < 6) return null
         val year = raw.substring(0, 4).toIntOrNull() ?: return null
@@ -605,14 +572,14 @@ object InflationProvider {
 
     /**
      * World Bank annual fallback: compounds `FP.CPI.TOTL.ZG` into a synthetic `YYYY12` index
-     * series so economies missing from IMF monthly CPI still work seamlessly.
+     * series for economies outside BIS monthly coverage.
      */
-    private fun fetchWorldBankFallback(imfCountries: List<String>): Map<String, TreeMap<Int, Double>> {
-        val wbToImf = HashMap<String, String>()
+    private fun fetchWorldBankFallback(bisCountries: List<String>): Map<String, TreeMap<Int, Double>> {
+        val wbToBis = HashMap<String, String>()
         val wbCodes = ArrayList<String>()
-        for (imfCode in imfCountries) {
-            val wb = wbCodeByImfCountry[imfCode] ?: continue
-            wbToImf[wb] = imfCode
+        for (bisCode in bisCountries) {
+            val wb = wbCodeForBisCountry(bisCode)
+            wbToBis[wb] = bisCode
             wbCodes.add(wb)
         }
         if (wbCodes.isEmpty()) return emptyMap()
@@ -636,11 +603,11 @@ object InflationProvider {
                 if (!response.isSuccessful) return@use emptyMap<String, TreeMap<Int, Double>>()
                 parseWorldBankAnnual(response.body?.string().orEmpty(), wbCodes)
             }
-        }.getOrDefault(emptyMap())
+        }.getOrDefault(emptyMap<String, TreeMap<Int, Double>>())
 
         val out = HashMap<String, TreeMap<Int, Double>>()
         for ((wbCode, annualRates) in ratesByWb) {
-            val imfCode = wbToImf[wbCode] ?: continue
+            val bisCode = wbToBis[wbCode] ?: continue
             if (annualRates.isEmpty()) continue
             val idxSeries = TreeMap<Int, Double>()
             var level = 100.0
@@ -653,7 +620,7 @@ object InflationProvider {
                 level *= mult
                 idxSeries[packYearMonth(year, 12)] = level
             }
-            if (idxSeries.isNotEmpty()) out[imfCode] = idxSeries
+            if (idxSeries.isNotEmpty()) out[bisCode] = idxSeries
         }
         return out
     }
@@ -684,7 +651,7 @@ object InflationProvider {
     }
 
     private fun currencyForCountry(country: String): String =
-        imfCountryByCurrency.entries.firstOrNull { it.value == country }?.key ?: country
+        bisCountryByCurrency.entries.firstOrNull { it.value == country }?.key ?: country
 
     // =========================================================================
     // Disk cache
@@ -702,7 +669,7 @@ object InflationProvider {
                 val country = keys.next()
                 val entry = countries.optJSONObject(country) ?: continue
                 val fetchedAt = entry.optLong("fetchedAt", 0L)
-                val source = entry.optString("source", SOURCE_IMF)
+                val source = entry.optString("source", SOURCE_BIS)
                 val monthsObj = entry.optJSONObject("months") ?: continue
                 val series = TreeMap<Int, Double>()
                 val monthKeys = monthsObj.keys()
@@ -715,8 +682,8 @@ object InflationProvider {
                     seriesByCountry[country] = CountryCpi(series, fetchedAt, source)
                 }
             }
-            Log.i(TAG, "Loaded IMF CPI cache for ${seriesByCountry.size} economies")
-        }.onFailure { Log.w(TAG, "Could not read IMF CPI cache", it) }
+            Log.i(TAG, "Loaded BIS CPI cache for ${seriesByCountry.size} economies")
+        }.onFailure { Log.w(TAG, "Could not read BIS CPI cache", it) }
     }
 
     private fun persistCache() {
@@ -739,6 +706,6 @@ object InflationProvider {
                 .put("countries", countries)
             File(context.filesDir, CACHE_FILE_NAME)
                 .writeText(root.toString(), Charsets.UTF_8)
-        }.onFailure { Log.w(TAG, "Could not persist IMF CPI cache", it) }
+        }.onFailure { Log.w(TAG, "Could not persist BIS CPI cache", it) }
     }
 }
