@@ -7,6 +7,7 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import android.os.SystemClock
+import android.util.AttributeSet
 import android.view.View
 import kotlin.math.sin
 import kotlin.random.Random
@@ -16,7 +17,11 @@ import kotlin.random.Random
  * a soft glacial top sheen plus slow-drifting translucent snow/frost motes that
  * automatically pause when detached or hidden.
  */
-class WinterFrostView(context: Context) : View(context) {
+class WinterFrostView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0
+) : View(context, attrs, defStyleAttr) {
 
     private data class Flake(
         var xFrac: Float,

@@ -45,6 +45,11 @@ class ExpressionDisplayView @JvmOverloads constructor(
     private var syntaxFnColor: Int = Color.parseColor("#5BA6C7")
     private var isDarkSyntax: Boolean = false
     private var applyingSyntax: Boolean = false
+    private var viewInitialized: Boolean = false
+
+    init {
+        viewInitialized = true
+    }
 
     private val blinkRunnable = object : Runnable {
         override fun run() {
@@ -87,7 +92,7 @@ class ExpressionDisplayView @JvmOverloads constructor(
      * and the matching parenthesis pair adjacent to [cursorIndex].
      */
     fun applySyntaxTinting() {
-        if (applyingSyntax) return
+        if (!viewInitialized || applyingSyntax) return
         val raw = text?.toString() ?: return
         if (raw.isEmpty() || raw == "0.0") return
 
@@ -181,7 +186,7 @@ class ExpressionDisplayView @JvmOverloads constructor(
 
     override fun onTextChanged(text: CharSequence?, start: Int, lengthBefore: Int, lengthAfter: Int) {
         super.onTextChanged(text, start, lengthBefore, lengthAfter)
-        if (applyingSyntax) return
+        if (!viewInitialized || applyingSyntax) return
         val len = text?.length ?: 0
         if (cursorIndex > len) {
             cursorIndex = len
