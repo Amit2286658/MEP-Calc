@@ -334,6 +334,11 @@
                 android:layout_width="wrap_content"
                 android:layout_height="match_parent">
 
+            <com.amitutilitysoft.mepcalc.TabWaterDropView
+                android:id="@+id/tabWaterDrop"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+
             <LinearLayout
                 android:id="@+id/tabBarRow"
                 android:layout_width="match_parent"
@@ -527,10 +532,6 @@
                 android:layout_height="3.5dp"
                 android:layout_gravity="bottom|start" />
 
-            <com.amitutilitysoft.mepcalc.TabWaterDropView
-                android:id="@+id/tabWaterDrop"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent" />
             </FrameLayout>
             </HorizontalScrollView>
 

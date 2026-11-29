@@ -156,11 +156,12 @@ internal fun MainActivity.applyThemeColors(dark: Boolean) {
         val baseSheet = Color.parseColor(sheetBg)
         if (atmosphereEnabled) {
             setColor(Color.argb(
-                if (dark) 210 else 206,
+                if (dark) 148 else 142,
                 Color.red(baseSheet),
                 Color.green(baseSheet),
                 Color.blue(baseSheet)
             ))
+            setStroke(strokePx, Color.parseColor(if (dark) "#28FFFFFF" else "#96FFFFFF"))
         } else {
             setColor(baseSheet)
         }
@@ -239,6 +240,16 @@ internal fun MainActivity.updateTabIndicators(
             val isActive = (idx == selectedTabIndex)
             icon.setColorFilter(if (isActive) accentInt else inactiveInt)
             icon.alpha = if (isActive) 1f else 0.55f
+        }
+        binding.tabBarRow.post {
+            val activeTab = tabs.getOrNull(selectedTabIndex) ?: return@post
+            if (activeTab.width > 0) {
+                binding.tabWaterDrop.snapTo(
+                    activeTab.left + activeTab.width / 2f,
+                    activeTab.height / 2f,
+                    accentInt
+                )
+            }
         }
     }
 
@@ -442,32 +453,54 @@ internal fun MainActivity.toggleThemeWithCircularReveal() {
     if (w == 0 || h == 0) { isDarkMode = !isDarkMode; persistTheme(); applyThemeColors(isDarkMode); applyThemeIconScales(isDarkMode, false); return }
     themeRevealInFlight = true
     val activeContainer: View = if (currentWorkspacePage == 1) binding.mathWorkspaceContainer else binding.calculatorContainer
+    // Capture the full opaque rootFrame (background + atmosphere + UI) so old-theme
+    // elements never bleed through a transparent container during the circular reveal.
     val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-    Canvas(bitmap).let { activeContainer.draw(it) }
+    Canvas(bitmap).let { root.draw(it) }
     val overlay = ImageView(this).apply { setImageBitmap(bitmap); layoutParams = FrameLayout.LayoutParams(w, h) }
-    root.addView(overlay, 0)
+    val insertIdx = root.indexOfChild(activeContainer).coerceAtLeast(0)
+    root.addView(overlay, insertIdx)
+
     isDarkMode = !isDarkMode; persistTheme(); applyThemeColors(isDarkMode); applyThemeIconScales(isDarkMode, true)
+
+    val atmosphereOn = prefs.getBoolean("atmosphere_enabled", true)
+    val newDisplayBg = Color.parseColor(if (isDarkMode) "#1A2026" else "#F2F6FA")
+    if (activeContainer === binding.calculatorContainer && atmosphereOn) {
+        // Keep activeContainer opaque for the 380ms circular reveal, then restore transparency
+        // and smoothly fade the new theme's live atmosphere in once the old snapshot is gone.
+        activeContainer.setBackgroundColor(newDisplayBg)
+        binding.winterFrostView.alpha = 0f
+    }
+
     val revealIcon = if (isDarkMode) binding.ivMoon else binding.ivSun
     val iconLoc = IntArray(2); revealIcon.getLocationInWindow(iconLoc)
     val cx = iconLoc[0] + revealIcon.width/2; val cy = iconLoc[1] + revealIcon.height/2
     val maxRadius = hypot(w.toDouble(), h.toDouble()).toFloat()
-    // Release the lock only after the longest trailing flourish is done: the
-    // second ripple ring starts at 240ms and runs 760ms past that.
     val unlockDelayMs = 620L
+
+    fun finishRevealCleanup() {
+        root.removeView(overlay)
+        if (!bitmap.isRecycled) bitmap.recycle()
+        if (activeContainer === binding.calculatorContainer && prefs.getBoolean("atmosphere_enabled", true)) {
+            activeContainer.setBackgroundColor(Color.TRANSPARENT)
+            binding.winterFrostView.animate().alpha(1f).setDuration(220L).start()
+        } else {
+            binding.winterFrostView.alpha = 1f
+        }
+    }
+
     runCatching {
         ViewAnimationUtils.createCircularReveal(activeContainer, cx, cy, 0f, maxRadius).apply {
             duration = 380L; interpolator = AccelerateDecelerateInterpolator()
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
-                    root.removeView(overlay); bitmap.recycle()
+                    finishRevealCleanup()
                     root.postDelayed({ themeRevealInFlight = false }, unlockDelayMs)
                 }
             }); start()
         }
     }.onFailure {
-        // Never leave the switch permanently locked if the platform refuses the
-        // reveal (e.g. the container is not attached yet).
-        root.removeView(overlay); bitmap.recycle()
+        finishRevealCleanup()
         themeRevealInFlight = false
     }
     spawnRippleRing(cx, cy, maxRadius, 60L, 0.35f, 760L)
