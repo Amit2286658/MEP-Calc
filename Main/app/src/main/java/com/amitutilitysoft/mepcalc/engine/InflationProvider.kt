@@ -287,6 +287,61 @@ object InflationProvider {
         toMonth: Int
     ): Double = realChangePercent(base, quote, packYearMonth(fromYear, fromMonth), packYearMonth(toYear, toMonth))
 
+    /**
+     * Samples the cumulative relative-PPP real change (%) curve of [base] vs [quote]
+     * from [fromPeriod] to [toPeriod] using the cached CPI tables. Always preserves the
+     * exact start (0%) and end observations while downsampling to at most [maxPoints].
+     */
+    fun realChangeSeries(
+        base: String,
+        quote: String,
+        fromPeriod: Int,
+        toPeriod: Int,
+        maxPoints: Int = 48
+    ): FloatArray {
+        val baseCountry = countryCodeFor(base) ?: return FloatArray(0)
+        val quoteCountry = countryCodeFor(quote) ?: return FloatArray(0)
+        val baseIdx = seriesByCountry[baseCountry]?.monthlyIndex ?: return FloatArray(0)
+        val quoteIdx = seriesByCountry[quoteCountry]?.monthlyIndex ?: return FloatArray(0)
+
+        val fromYm = normalizePeriod(fromPeriod)
+        val toYm = normalizePeriod(toPeriod)
+        if (toYm <= fromYm) return FloatArray(0)
+
+        val baseStartEntry = baseIdx.floorEntry(fromYm) ?: return FloatArray(0)
+        val quoteStartEntry = quoteIdx.floorEntry(fromYm) ?: return FloatArray(0)
+        val baseStart = baseStartEntry.value
+        val quoteStart = quoteStartEntry.value
+        if (baseStart <= 0.0 || quoteStart <= 0.0) return FloatArray(0)
+
+        val timestamps = java.util.TreeSet<Int>()
+        timestamps.add(fromYm)
+        timestamps.addAll(baseIdx.subMap(fromYm, true, toYm, true).keys)
+        timestamps.addAll(quoteIdx.subMap(fromYm, true, toYm, true).keys)
+        timestamps.add(toYm)
+
+        val raw = ArrayList<Float>(timestamps.size)
+        for (ym in timestamps) {
+            val bVal = baseIdx.floorEntry(ym)?.value ?: continue
+            val qVal = quoteIdx.floorEntry(ym)?.value ?: continue
+            if (bVal <= 0.0 || qVal <= 0.0) continue
+            val fb = bVal / baseStart
+            val fq = qVal / quoteStart
+            raw.add(((fq / fb - 1.0) * 100.0).toFloat())
+        }
+        if (raw.size < 2) return FloatArray(0)
+        if (raw.size <= maxPoints) return raw.toFloatArray()
+
+        val limit = maxPoints.coerceAtLeast(2)
+        val out = FloatArray(limit)
+        val lastIdx = raw.size - 1
+        for (i in 0 until limit) {
+            val srcIdx = ((i.toLong() * lastIdx) / (limit - 1)).toInt()
+            out[i] = raw[srcIdx]
+        }
+        return out
+    }
+
     /** Latest packed `YYYYMM` at or before [period] that has a reported CPI index, or `null`. */
     fun resolvedPeriod(currency: String, period: Int): Int? {
         val country = countryCodeFor(currency) ?: return null

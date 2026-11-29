@@ -8,8 +8,14 @@ import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.RadialGradient
+import android.graphics.Rect
 import android.graphics.RenderEffect
 import android.graphics.Shader
+import android.graphics.drawable.Drawable
 import android.graphics.Typeface
 import android.text.Spannable
 import android.text.SpannableString
@@ -71,6 +77,10 @@ internal fun MainActivity.applyThemeColors(dark: Boolean) {
 
     binding.rootFrame.setBackgroundColor(Color.parseColor(sheetBg))
     binding.calculatorContainer.setBackgroundColor(Color.parseColor(displayBg))
+    binding.displaySection.background = DisplayAmbientWashDrawable(
+        accentColor = Color.parseColor(accentColor),
+        isDark = dark
+    )
 
     binding.themeTogglePill.background = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
@@ -159,8 +169,6 @@ internal fun MainActivity.updateTabIndicators(
         binding.indTabHistory, binding.indTabBasic,
         binding.indTabExtended, binding.indTabTrig, binding.indTabFx, binding.indTabCurrency, binding.indTabCatalog
     )
-    val clampedDist = distance.coerceIn(1, 4)
-    val d = clampedDist.toFloat()
     val density = resources.displayMetrics.density
 
     tabIcons.forEachIndexed { idx, icon ->
@@ -174,47 +182,20 @@ internal fun MainActivity.updateTabIndicators(
         }
     }
 
-    indicators.forEachIndexed { idx, view ->
-        view.background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 1.5f * density
-            setColor(Color.parseColor(accentColor))
-        }
-        if (idx == selectedTabIndex) {
-            view.visibility = View.VISIBLE
-            if (animate) {
-                view.pivotX = view.width / 2f
-                view.pivotY = view.height / 2f
-                val stepSlotPx = if (view.width > 0) view.width.toFloat() else 60f * density
-                val startOffsetPx = (prevIndex - idx) * stepSlotPx
-                val scaleAmp = 0.45f + (d - 1f) * 0.22f
-                val dur = 460L + (clampedDist - 1) * 55L
-                ValueAnimator.ofFloat(0f, 1f).apply {
-                    duration = dur
-                    interpolator = LinearInterpolator()
-                    addUpdateListener { anim ->
-                        val f = anim.animatedValue as Float
-                        val t = f * 0.48
-                        val decay = Math.exp(-7.5 * t)
-                        val springFactor = (decay * (Math.cos(t * 22.0) + (7.5 / 22.0) * Math.sin(t * 22.0))).toFloat()
-                        val springScale = (1.0 - scaleAmp * decay * Math.cos(t * 22.0)).toFloat().coerceAtLeast(0.18f)
-                        view.scaleX = springScale
-                        view.translationX = startOffsetPx * springFactor * 0.42f
-                    }
-                    addListener(object : AnimatorListenerAdapter() {
-                        override fun onAnimationEnd(animation: Animator) {
-                            view.scaleX = 1f
-                            view.translationX = 0f
-                        }
-                    })
-                    start()
-                }
-            }
-        } else {
-            view.visibility = View.INVISIBLE
-            view.translationX = 0f
-            view.scaleX = 1f
-        }
+    // Legacy per-tab bars stay hidden; the shared slidingTabIndicator pill glides smoothly
+    // with ViewPager2.onPageScrolled().
+    indicators.forEach { view ->
+        view.visibility = View.INVISIBLE
+        view.translationX = 0f
+        view.scaleX = 1f
+    }
+    binding.slidingTabIndicator.background = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = 2f * density
+        setColor(Color.parseColor(accentColor))
+    }
+    if (!animate) {
+        binding.tabBarRow.post { updateSlidingTabIndicator(selectedTabIndex, 0f) }
     }
 }
 
@@ -514,6 +495,8 @@ internal fun MainActivity.playExitSplashCollapse() {
 
 
 fun MainActivity.showButtonPopup(anchor: View, text: String) {
+    keyPopupAnimator?.cancel(); keyPopupAnimator = null
+    Frost.clearLiveBlur(binding.calculatorContainer)
     keyPopupOverlay?.let { (it.parent as? FrameLayout)?.removeView(it) }; keyPopupOverlay = null
     val root = binding.rootFrame; val density = resources.displayMetrics.density
     val popupBg = if (isDarkMode) "#222528" else "#FFFFFF"
@@ -543,14 +526,16 @@ fun MainActivity.showButtonPopup(anchor: View, text: String) {
         setBackgroundColor(Color.TRANSPARENT)
         setOnClickListener { dismissButtonPopup() }
     }
-    // Full-strength frosted backdrop behind the bubble captured BEFORE overlay joins the tree
-    val frostBmp = Frost.frozenBackdrop(root, downscale = 6, radius = 6)
-    if (frostBmp != null) {
-        overlay.addView(ImageView(this).apply {
-            setImageBitmap(frostBmp)
-            scaleType = ImageView.ScaleType.FIT_XY
-            alpha = 0f
-        }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+    val useLiveBlur = Frost.isLiveBlurSupported()
+    if (!useLiveBlur) {
+        val frostBmp = Frost.frozenBackdrop(root, downscale = 6, radius = 6)
+        if (frostBmp != null) {
+            overlay.addView(ImageView(this).apply {
+                setImageBitmap(frostBmp)
+                scaleType = ImageView.ScaleType.FIT_XY
+                alpha = 0f
+            }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        }
     }
     overlay.addView(bubble, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT))
     root.addView(overlay, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
@@ -591,20 +576,45 @@ fun MainActivity.showButtonPopup(anchor: View, text: String) {
         }
         bubble.requestLayout()
         bubble.visibility = View.VISIBLE
-        bubble.pivotX = bw / 2f
+        // Anchor-pivoted spring bloom: pivot locks onto the held button's horizontal center
+        // so the tooltip expands directly out of the pressed key.
+        val minPivot = (14f * density).coerceAtMost(bw / 2f)
+        bubble.pivotX = (anchorCx - x).toFloat().coerceIn(minPivot, (bw - minPivot).coerceAtLeast(minPivot))
         bubble.pivotY = if (showAbove) bh.toFloat() else 0f
-        bubble.translationY = if (showAbove) 12f * density else -12f * density
+        val startLift = if (showAbove) 14f * density else -14f * density
+        bubble.translationY = startLift
+        bubble.scaleX = 0.84f
+        bubble.scaleY = 0.84f
+        bubble.alpha = 0f
         val frostChild = overlay.getChildAt(0).takeIf { it !== bubble }
-        ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 430L; interpolator = LinearInterpolator()
+        keyPopupAnimator?.cancel()
+        keyPopupAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 340L; interpolator = LinearInterpolator()
             addUpdateListener { anim ->
                 val f = anim.animatedValue as Float
-                val decay = Math.exp(-4.0 * f); val s = (1.0 - 0.45 * decay * Math.cos(f * 3.0 * Math.PI)).toFloat()
+                val t = f * 0.48
+                val decay = Math.exp(-7.5 * t)
+                val step = (1.0 - decay * (Math.cos(22.0 * t) + (7.5 / 22.0) * Math.sin(22.0 * t))).toFloat()
+                val s = 0.84f + 0.16f * step
                 bubble.scaleX = s; bubble.scaleY = s
-                bubble.alpha = (f / 0.22f).coerceIn(0f, 1f)
-                bubble.translationY = (if (showAbove) 12f * density else -12f * density) * (1f - f)
-                frostChild?.alpha = 0.92f * (f / 0.3f).coerceIn(0f, 1f)
-            }; start()
+                bubble.alpha = (f / 0.24f).coerceIn(0f, 1f)
+                bubble.translationY = startLift * (1f - step)
+                val blurFrac = (f / 0.35f).coerceIn(0f, 1f)
+                if (useLiveBlur) {
+                    Frost.setLiveBlurRadius(binding.calculatorContainer, 10f * density * blurFrac)
+                } else {
+                    frostChild?.alpha = 0.92f * blurFrac
+                }
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (animation === keyPopupAnimator) keyPopupAnimator = null
+                    if (keyPopupOverlay !== overlay) return
+                    bubble.scaleX = 1f; bubble.scaleY = 1f
+                    bubble.alpha = 1f; bubble.translationY = 0f
+                }
+            })
+            start()
         }
     }
 
@@ -616,18 +626,38 @@ fun MainActivity.showButtonPopup(anchor: View, text: String) {
 }
 
 fun MainActivity.dismissButtonPopup() {
+    keyPopupAnimator?.cancel()
+    keyPopupAnimator = null
+    val density = resources.displayMetrics.density
+    val useLiveBlur = Frost.isLiveBlurSupported()
     keyPopupOverlay?.let { overlay ->
         keyPopupOverlay = null
-        // The bubble is the LAST child (frost backdrop sits below it)
         val bubble = overlay.getChildAt(overlay.childCount - 1)
-        // Frosted backdrop fades out in parallel with the bubble shrink
-        if (overlay.childCount > 1) {
+        if (useLiveBlur) {
+            keyPopupAnimator = ValueAnimator.ofFloat(1f, 0f).apply {
+                duration = 170L
+                interpolator = AccelerateInterpolator(0.8f)
+                addUpdateListener { a ->
+                    val frac = a.animatedValue as Float
+                    Frost.setLiveBlurRadius(binding.calculatorContainer, 10f * density * frac)
+                }
+                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: Animator) {
+                        if (animation === keyPopupAnimator) keyPopupAnimator = null
+                        Frost.clearLiveBlur(binding.calculatorContainer)
+                    }
+                })
+                start()
+            }
+        } else if (overlay.childCount > 1) {
             overlay.getChildAt(0).animate().alpha(0f).setDuration(170L).start()
         }
-        if (bubble != null) bubble.animate().scaleX(0.62f).scaleY(0.62f).alpha(0f)
+        if (bubble != null) bubble.animate().scaleX(0.76f).scaleY(0.76f).alpha(0f)
             .setDuration(170L).setInterpolator(AccelerateInterpolator(0.8f))
             .withEndAction { (overlay.parent as? FrameLayout)?.removeView(overlay) }.start()
         else (overlay.parent as? FrameLayout)?.removeView(overlay)
+    } ?: run {
+        if (useLiveBlur) Frost.clearLiveBlur(binding.calculatorContainer)
     }
 }
 
@@ -737,4 +767,62 @@ fun MainActivity.keyDescriptionFor(label: String): String = when (label) {
     "cosh" -> "cosh — hyperbolic cosine: (eˣ + e^(−x))/2, always ≥ 1"
     "tanh" -> "tanh — hyperbolic tangent: asymptotically approaches ±1"
     else -> "$label"
+}
+/**
+ * Subtle radial accent wash drawn behind the calculator's primary display so
+ * the upper display pane has layered ambient depth without reducing contrast.
+ */
+private class DisplayAmbientWashDrawable(
+    private val accentColor: Int,
+    private val isDark: Boolean
+) : Drawable() {
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    override fun onBoundsChange(bounds: Rect) {
+        super.onBoundsChange(bounds)
+        val w = bounds.width().toFloat()
+        val h = bounds.height().toFloat()
+        if (w <= 0f || h <= 0f) {
+            paint.shader = null
+            return
+        }
+        val cx = w * 0.80f
+        val cy = h * 0.46f
+        val radius = maxOf(w, h) * 0.68f
+        val r = Color.red(accentColor)
+        val g = Color.green(accentColor)
+        val b = Color.blue(accentColor)
+        val coreAlpha = if (isDark) 22 else 20
+        val midAlpha = if (isDark) 9 else 8
+        paint.shader = RadialGradient(
+            cx, cy, radius,
+            intArrayOf(
+                Color.argb(coreAlpha, r, g, b),
+                Color.argb(midAlpha, r, g, b),
+                Color.argb(0, r, g, b)
+            ),
+            floatArrayOf(0f, 0.45f, 1f),
+            Shader.TileMode.CLAMP
+        )
+    }
+
+    override fun draw(canvas: Canvas) {
+        if (paint.shader != null) {
+            canvas.drawRect(bounds, paint)
+        }
+    }
+
+    override fun setAlpha(alpha: Int) {
+        paint.alpha = alpha
+        invalidateSelf()
+    }
+
+    override fun setColorFilter(colorFilter: ColorFilter?) {
+        paint.colorFilter = colorFilter
+        invalidateSelf()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 }

@@ -12,6 +12,7 @@ import android.graphics.Typeface
 import android.util.AttributeSet
 import android.util.LruCache
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import androidx.appcompat.widget.AppCompatTextView
@@ -107,6 +108,7 @@ class NeumorphicKeyView @JvmOverloads constructor(
             val handled = performLongClick() || holdListener != null
             if (handled) {
                 longPressConsumed = true
+                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                 parent?.requestDisallowInterceptTouchEvent(true)
                 holdListener?.invoke(true)
             }
@@ -328,6 +330,10 @@ class NeumorphicKeyView @JvmOverloads constructor(
             MotionEvent.ACTION_DOWN -> {
                 isKeyPressed = true
                 longPressConsumed = false
+                performHapticFeedback(
+                    if (keyRole == KeyRole.PRIMARY_EQUALS) HapticFeedbackConstants.KEYBOARD_TAP
+                    else HapticFeedbackConstants.CLOCK_TICK
+                )
                 updateColors()
                 invalidate()
                 animate().scaleX(0.96f).scaleY(0.96f).setDuration(55L).start()

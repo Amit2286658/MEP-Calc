@@ -2,6 +2,7 @@ package com.amitutilitysoft.mepcalc
 
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
+import android.animation.ArgbEvaluator
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Color
@@ -18,6 +19,7 @@ import android.view.ViewGroup
 import android.view.animation.AccelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
+import android.view.animation.OvershootInterpolator
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -46,6 +48,7 @@ class CurrencyFragment : Fragment() {
     private var fromCard: LinearLayout? = null
     private var tvFromLabel: TextView? = null
     private var tvFromCode: TextView? = null
+    private var tvFromSymbolChip: TextView? = null
     private var tvFromName: TextView? = null
 
     private var btnSwap: NeumorphicKeyView? = null
@@ -53,6 +56,7 @@ class CurrencyFragment : Fragment() {
     private var toCard: LinearLayout? = null
     private var tvToLabel: TextView? = null
     private var tvToCode: TextView? = null
+    private var tvToSymbolChip: TextView? = null
     private var tvToName: TextView? = null
 
     private var fromYearCard: LinearLayout? = null
@@ -67,12 +71,17 @@ class CurrencyFragment : Fragment() {
 
     private var resultsCard: LinearLayout? = null
     private var tvRealHeadline: TextView? = null
+    private var sparklineView: RealTermsSparklineView? = null
     private var tvRealCaption: TextView? = null
     private var tvInflationDetail: TextView? = null
     private var tvDataStatus: TextView? = null
+    private var headlineAnimator: ValueAnimator? = null
+    private var lastHeadlinePct: Double? = null
+    private var lastHeadlineColor: Int? = null
 
     private var btnKeypadToggle: NeumorphicKeyView? = null
     private var keypadOverlay: FrameLayout? = null
+    private var keypadLiveBlurActive: Boolean = false
     private val keypadAnimators = mutableListOf<ValueAnimator>()
 
     private var btnInsert: NeumorphicKeyView? = null
@@ -104,6 +113,8 @@ class CurrencyFragment : Fragment() {
     private var pickerModal: View? = null
     private var pickerList: RecyclerView? = null
     private var pickerAnimator: ValueAnimator? = null
+    /** True when the active picker uses live API 31+ RenderEffect blur. */
+    private var pickerLiveBlurActive = false
     /** True between [dismissPicker] and the end of the shrink animation. */
     private var pickerClosing = false
     private val wobbleAnimators = mutableListOf<ValueAnimator>()
@@ -227,7 +238,9 @@ class CurrencyFragment : Fragment() {
 
         fromCard = buildCurrencySelectorCard(ctx, dp, "FROM") { openCurrencyPicker(isFrom = true) }.also { card ->
             tvFromLabel = card.getChildAt(0) as TextView
-            tvFromCode = card.getChildAt(1) as TextView
+            val codeRow = card.getChildAt(1) as LinearLayout
+            tvFromCode = codeRow.getChildAt(0) as TextView
+            tvFromSymbolChip = codeRow.getChildAt(1) as TextView
             tvFromName = card.getChildAt(2) as TextView
         }
         btnSwap = NeumorphicKeyView(ctx).apply {
@@ -250,6 +263,7 @@ class CurrencyFragment : Fragment() {
                 updatePreviewAndRate()
                 scheduleRealTermsRefresh(force = true)
                 activity.displaySpringPulse(this, 0.08f)
+                animateSwapChoreography(dp)
             }
             setOnLongClickListener { true }
             holdListener = { held ->
@@ -259,7 +273,9 @@ class CurrencyFragment : Fragment() {
         }
         toCard = buildCurrencySelectorCard(ctx, dp, "TO") { openCurrencyPicker(isFrom = false) }.also { card ->
             tvToLabel = card.getChildAt(0) as TextView
-            tvToCode = card.getChildAt(1) as TextView
+            val codeRow = card.getChildAt(1) as LinearLayout
+            tvToCode = codeRow.getChildAt(0) as TextView
+            tvToSymbolChip = codeRow.getChildAt(1) as TextView
             tvToName = card.getChildAt(2) as TextView
         }
 
@@ -371,7 +387,29 @@ class CurrencyFragment : Fragment() {
             maxLines = 2
             setPadding(0, dp(3f), 0, 0)
         }
-        resultsCard?.addView(tvRealHeadline)
+        val headlineRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        headlineRow.addView(
+            tvRealHeadline,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        sparklineView = RealTermsSparklineView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(36f), 1f).apply {
+                marginStart = dp(12f)
+            }
+        }
+        headlineRow.addView(sparklineView)
+
+        resultsCard?.addView(headlineRow)
         resultsCard?.addView(tvRealCaption)
         resultsCard?.addView(tvInflationDetail)
         resultsCard?.addView(tvDataStatus)
@@ -400,6 +438,8 @@ class CurrencyFragment : Fragment() {
         // = on the right runs the same evaluate action as the keypad's = key.
         val insertBar = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
             setPadding(0, dp(2f), 0, dp(2f))
         }
 
@@ -415,10 +455,14 @@ class CurrencyFragment : Fragment() {
         val actionRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
+            clipToPadding = false
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            )
+            ).apply {
+                bottomMargin = dp(8f)
+            }
         }
 
         btnInsert = NeumorphicKeyView(ctx).apply {
@@ -436,7 +480,6 @@ class CurrencyFragment : Fragment() {
             ).apply {
                 marginStart = dp(4f)
                 marginEnd = dp(3f)
-                bottomMargin = dp(8f)
             }
             setOnClickListener {
                 activity.displaySpringPulse(this, 0.07f)
@@ -468,7 +511,6 @@ class CurrencyFragment : Fragment() {
             ).apply {
                 marginStart = dp(3f)
                 marginEnd = dp(4f)
-                bottomMargin = dp(8f)
             }
             setOnClickListener {
                 activity.displaySpringPulse(this, 0.07f)
@@ -542,13 +584,31 @@ class CurrencyFragment : Fragment() {
                 setTypeface(typeface, Typeface.BOLD)
                 letterSpacing = 0.08f
             })
-            addView(TextView(ctx).apply {
-                textSize = 17f
-                setTypeface(typeface, Typeface.BOLD)
+            addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { topMargin = dp(1f) }
+
+                addView(TextView(ctx).apply {
+                    textSize = 17f
+                    setTypeface(typeface, Typeface.BOLD)
+                    maxLines = 1
+                })
+                addView(TextView(ctx).apply {
+                    textSize = 11.5f
+                    setTypeface(typeface, Typeface.BOLD)
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    minWidth = dp(22f)
+                    setPadding(dp(6f), dp(1f), dp(6f), dp(1f))
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        dp(20f)
+                    ).apply { marginStart = dp(6f) }
+                })
             })
             addView(TextView(ctx).apply {
                 textSize = 11f
@@ -620,9 +680,19 @@ class CurrencyFragment : Fragment() {
         val all = CurrencyConverter.getSupportedCurrencies().associateBy { it.code }
         val fromInfo = all[fromCode]
         val toInfo = all[toCode]
-        tvFromCode?.text = if (fromInfo?.symbol != null) "$fromCode  ${fromInfo.symbol}" else fromCode
+        tvFromCode?.text = fromCode
+        tvFromSymbolChip?.apply {
+            val sym = fromInfo?.symbol?.takeIf { it.isNotBlank() }
+            text = sym ?: ""
+            visibility = if (sym != null) View.VISIBLE else View.GONE
+        }
         tvFromName?.text = fromInfo?.name ?: fromCode
-        tvToCode?.text = if (toInfo?.symbol != null) "$toCode  ${toInfo.symbol}" else toCode
+        tvToCode?.text = toCode
+        tvToSymbolChip?.apply {
+            val sym = toInfo?.symbol?.takeIf { it.isNotBlank() }
+            text = sym ?: ""
+            visibility = if (sym != null) View.VISIBLE else View.GONE
+        }
         tvToName?.text = toInfo?.name ?: toCode
     }
 
@@ -909,6 +979,40 @@ class CurrencyFragment : Fragment() {
         }
     }
 
+    private fun animateSwapChoreography(dp: (Float) -> Int) {
+        btnSwap?.let { swap ->
+            swap.animate().cancel()
+            swap.animate()
+                .rotationBy(180f)
+                .setDuration(320L)
+                .setInterpolator(OvershootInterpolator(1.35f))
+                .start()
+        }
+        val shift = dp(14f).toFloat()
+        fromCard?.let { card ->
+            card.animate().cancel()
+            card.translationX = shift
+            card.alpha = 0.55f
+            card.animate()
+                .translationX(0f)
+                .alpha(1f)
+                .setDuration(240L)
+                .setInterpolator(DecelerateInterpolator(1.6f))
+                .start()
+        }
+        toCard?.let { card ->
+            card.animate().cancel()
+            card.translationX = -shift
+            card.alpha = 0.55f
+            card.animate()
+                .translationX(0f)
+                .alpha(1f)
+                .setDuration(240L)
+                .setInterpolator(DecelerateInterpolator(1.6f))
+                .start()
+        }
+    }
+
     private fun renderRealTerms(
         pct: Double,
         fromYm: Int,
@@ -919,9 +1023,47 @@ class CurrencyFragment : Fragment() {
         val dark = (activity as? MainActivity)?.isDarkMode ?: false
         val positive = Color.parseColor(if (dark) "#13959B" else "#2E8B57")
         val negative = Color.parseColor(if (dark) "#EF7B72" else "#C75146")
+        val targetColor = if (pct < -0.005) negative else positive
 
-        tvRealHeadline?.text = String.format(Locale.US, "%+.2f%%", pct)
-        tvRealHeadline?.setTextColor(if (pct < -0.005) negative else positive)
+        val startPct = lastHeadlinePct ?: 0.0
+        val startColor = lastHeadlineColor ?: targetColor
+        lastHeadlinePct = pct
+        lastHeadlineColor = targetColor
+
+        headlineAnimator?.cancel()
+        if (kotlin.math.abs(pct - startPct) > 0.005 || startColor != targetColor) {
+            val evaluator = ArgbEvaluator()
+            headlineAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 260L
+                interpolator = DecelerateInterpolator(1.6f)
+                addUpdateListener { anim ->
+                    val f = anim.animatedValue as Float
+                    val cur = startPct + (pct - startPct) * f
+                    tvRealHeadline?.text = String.format(Locale.US, "%+.2f%%", cur)
+                    tvRealHeadline?.setTextColor(evaluator.evaluate(f, startColor, targetColor) as Int)
+                }
+                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: Animator) {
+                        if (animation === headlineAnimator) headlineAnimator = null
+                        tvRealHeadline?.text = String.format(Locale.US, "%+.2f%%", pct)
+                        tvRealHeadline?.setTextColor(targetColor)
+                    }
+                })
+                start()
+            }
+        } else {
+            tvRealHeadline?.text = String.format(Locale.US, "%+.2f%%", pct)
+            tvRealHeadline?.setTextColor(targetColor)
+        }
+
+        val series = InflationProvider.realChangeSeries(fromCode, toCode, fromYm, toYm, maxPoints = 48)
+        if (series.size >= 2) {
+            sparklineView?.visibility = View.VISIBLE
+            sparklineView?.setSeries(series, targetColor, dark, animate = true)
+        } else {
+            sparklineView?.clear()
+            sparklineView?.visibility = View.INVISIBLE
+        }
 
         val verb = when {
             pct > 0.005 -> "appreciated"
@@ -942,8 +1084,14 @@ class CurrencyFragment : Fragment() {
     private fun renderInflationUnavailable() {
         val dark = (activity as? MainActivity)?.isDarkMode ?: false
         val secondary = Color.parseColor(if (dark) "#8B95A0" else "#666666")
+        headlineAnimator?.cancel()
+        headlineAnimator = null
+        lastHeadlinePct = null
+        lastHeadlineColor = secondary
         tvRealHeadline?.text = "—"
         tvRealHeadline?.setTextColor(secondary)
+        sparklineView?.clear()
+        sparklineView?.visibility = View.INVISIBLE
         tvRealCaption?.text = "Inflation data unavailable"
         tvInflationDetail?.text = "No CPI series for $fromCode/$toCode in this period."
         tvDataStatus?.text = "Connect to the internet and try again."
@@ -991,6 +1139,27 @@ class CurrencyFragment : Fragment() {
         tvToCode?.setTextColor(primaryText)
         tvFromName?.setTextColor(secondaryText)
         tvToName?.setTextColor(secondaryText)
+        val chipBg = Color.argb(
+            if (dark) 38 else 30,
+            Color.red(accentColor),
+            Color.green(accentColor),
+            Color.blue(accentColor)
+        )
+        val chipStroke = Color.argb(
+            if (dark) 92 else 82,
+            Color.red(accentColor),
+            Color.green(accentColor),
+            Color.blue(accentColor)
+        )
+        listOf(tvFromSymbolChip, tvToSymbolChip).forEach { chip ->
+            chip?.setTextColor(accentColor)
+            chip?.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 10f * density
+                setColor(chipBg)
+                setStroke(strokePx, chipStroke)
+            }
+        }
 
         // Year & Month selector labels + values (child 0 = label, child 1 = value).
         listOf(fromYearCard, fromMonthCard, toYearCard, toMonthCard).forEach { card ->
@@ -1047,19 +1216,23 @@ class CurrencyFragment : Fragment() {
         val secondaryText = Color.parseColor(if (dark) "#8B95A0" else "#666666")
         val accentColor = Color.parseColor(if (dark) "#13959B" else "#E58A7B")
 
-        val frostBmp = Frost.frozenBackdrop(root, downscale = 6, radius = 8)
+        val useLiveBlur = Frost.isLiveBlurSupported()
+        pickerLiveBlurActive = useLiveBlur
         val overlay = FrameLayout(act).apply {
             elevation = 40f * density
             isClickable = true
             isFocusable = true
             setOnClickListener { dismissPicker() }
         }
-        if (frostBmp != null) {
-            overlay.addView(ImageView(act).apply {
-                setImageBitmap(frostBmp)
-                scaleType = ImageView.ScaleType.FIT_XY
-                alpha = 0.92f
-            }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        if (!useLiveBlur) {
+            val frostBmp = Frost.frozenBackdrop(root, downscale = 6, radius = 8)
+            if (frostBmp != null) {
+                overlay.addView(ImageView(act).apply {
+                    setImageBitmap(frostBmp)
+                    scaleType = ImageView.ScaleType.FIT_XY
+                    alpha = 0.92f
+                }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            }
         }
         overlay.addView(View(act).apply {
             setBackgroundColor(Color.parseColor(if (dark) "#88101214" else "#77EAEAEA"))
@@ -1145,8 +1318,16 @@ class CurrencyFragment : Fragment() {
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 }
                 val tvSym = TextView(parent.context).apply {
-                    textSize = 14f
+                    textSize = 12.5f
                     setTypeface(typeface, Typeface.BOLD)
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    minWidth = dp(30f)
+                    setPadding(dp(7f), dp(2f), dp(7f), dp(2f))
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        dp(26f)
+                    ).apply { marginStart = dp(8f) }
                 }
                 row.addView(tvCode)
                 row.addView(tvName)
@@ -1173,8 +1354,31 @@ class CurrencyFragment : Fragment() {
                 tvC.setTextColor(if (isSel) accentColor else primaryText)
                 tvN.text = item.name
                 tvN.setTextColor(secondaryText)
-                tvS.text = item.symbol ?: ""
+                val sym = item.symbol?.takeIf { it.isNotBlank() }
+                tvS.text = sym ?: ""
+                tvS.visibility = if (sym != null) View.VISIBLE else View.GONE
                 tvS.setTextColor(accentColor)
+                if (sym != null) {
+                    tvS.background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = 13f * density
+                        setColor(Color.argb(
+                            if (isSel) (if (dark) 58 else 48) else (if (dark) 30 else 24),
+                            Color.red(accentColor),
+                            Color.green(accentColor),
+                            Color.blue(accentColor)
+                        ))
+                        setStroke(
+                            dp(1f).coerceAtLeast(1),
+                            Color.argb(
+                                if (isSel) 150 else 76,
+                                Color.red(accentColor),
+                                Color.green(accentColor),
+                                Color.blue(accentColor)
+                            )
+                        )
+                    }
+                }
 
                 // Rows are animated in/out; a recycled row must start from a clean
                 // slate or it can appear already faded.
@@ -1249,6 +1453,10 @@ class CurrencyFragment : Fragment() {
                 // spring overshoot, not a fading card.
                 modal.alpha = (f * 3f).coerceAtMost(1f)
                 modal.translationY = dp(14f) * (1f - step)
+                if (useLiveBlur) {
+                    val blurProgress = (f * 2.2f).coerceIn(0f, 1f)
+                    Frost.setLiveBlurRadius(act.binding.calculatorContainer, 14f * density * blurProgress)
+                }
             }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
@@ -1299,19 +1507,23 @@ class CurrencyFragment : Fragment() {
         val secondaryText = Color.parseColor(if (dark) "#8B95A0" else "#666666")
         val accentColor = Color.parseColor(if (dark) "#13959B" else "#E58A7B")
 
-        val frostBmp = Frost.frozenBackdrop(root, downscale = 6, radius = 8)
+        val useLiveBlur = Frost.isLiveBlurSupported()
+        pickerLiveBlurActive = useLiveBlur
         val overlay = FrameLayout(act).apply {
             elevation = 40f * density
             isClickable = true
             isFocusable = true
             setOnClickListener { dismissPicker() }
         }
-        if (frostBmp != null) {
-            overlay.addView(ImageView(act).apply {
-                setImageBitmap(frostBmp)
-                scaleType = ImageView.ScaleType.FIT_XY
-                alpha = 0.92f
-            }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        if (!useLiveBlur) {
+            val frostBmp = Frost.frozenBackdrop(root, downscale = 6, radius = 8)
+            if (frostBmp != null) {
+                overlay.addView(ImageView(act).apply {
+                    setImageBitmap(frostBmp)
+                    scaleType = ImageView.ScaleType.FIT_XY
+                    alpha = 0.92f
+                }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            }
         }
         overlay.addView(View(act).apply {
             setBackgroundColor(Color.parseColor(if (dark) "#88101214" else "#77EAEAEA"))
@@ -1438,6 +1650,10 @@ class CurrencyFragment : Fragment() {
                 modal.scaleY = scale
                 modal.alpha = (f * 3f).coerceAtMost(1f)
                 modal.translationY = dp(14f) * (1f - step)
+                if (useLiveBlur) {
+                    val blurProgress = (f * 2.2f).coerceIn(0f, 1f)
+                    Frost.setLiveBlurRadius(act.binding.calculatorContainer, 14f * density * blurProgress)
+                }
             }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
@@ -1485,19 +1701,23 @@ class CurrencyFragment : Fragment() {
         val secondaryText = Color.parseColor(if (dark) "#8B95A0" else "#666666")
         val accentColor = Color.parseColor(if (dark) "#13959B" else "#E58A7B")
 
-        val frostBmp = Frost.frozenBackdrop(root, downscale = 6, radius = 8)
+        val useLiveBlur = Frost.isLiveBlurSupported()
+        pickerLiveBlurActive = useLiveBlur
         val overlay = FrameLayout(act).apply {
             elevation = 40f * density
             isClickable = true
             isFocusable = true
             setOnClickListener { dismissPicker() }
         }
-        if (frostBmp != null) {
-            overlay.addView(ImageView(act).apply {
-                setImageBitmap(frostBmp)
-                scaleType = ImageView.ScaleType.FIT_XY
-                alpha = 0.92f
-            }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        if (!useLiveBlur) {
+            val frostBmp = Frost.frozenBackdrop(root, downscale = 6, radius = 8)
+            if (frostBmp != null) {
+                overlay.addView(ImageView(act).apply {
+                    setImageBitmap(frostBmp)
+                    scaleType = ImageView.ScaleType.FIT_XY
+                    alpha = 0.92f
+                }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            }
         }
         overlay.addView(View(act).apply {
             setBackgroundColor(Color.parseColor(if (dark) "#88101214" else "#77EAEAEA"))
@@ -1633,6 +1853,10 @@ class CurrencyFragment : Fragment() {
                 modal.scaleY = scale
                 modal.alpha = (f * 3f).coerceAtMost(1f)
                 modal.translationY = dp(14f) * (1f - step)
+                if (useLiveBlur) {
+                    val blurProgress = (f * 2.2f).coerceIn(0f, 1f)
+                    Frost.setLiveBlurRadius(act.binding.calculatorContainer, 14f * density * blurProgress)
+                }
             }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
@@ -1814,14 +2038,19 @@ class CurrencyFragment : Fragment() {
             isFocusable = true
             setOnClickListener { dismissKeypadDropdown() }
         }
-        // Frost the whole window (not just this fragment) with the display kept sharp,
-        // matching the Function Catalog's mini-keypad backdrop.
-        val frostView = Frost.frostedBackdropWithDisplayCutout(act, root, dp)
-        if (frostView != null) {
-            overlay.addView(frostView, FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            ))
+        // On Android 12+ (API 31+), live-blur only `keypadSheet` with GPU RenderEffect
+        // so `displaySection` stays 100% live and sharp without taking a static bitmap snapshot.
+        val useLiveKeypadBlur = Frost.isLiveBlurSupported()
+        keypadLiveBlurActive = useLiveKeypadBlur
+        val frostView: View? = if (useLiveKeypadBlur) {
+            null
+        } else {
+            Frost.frostedBackdropWithDisplayCutout(act, root, dp)?.also { fv ->
+                overlay.addView(fv, FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                ))
+            }
         }
         overlay.addView(
             panel,
@@ -1890,7 +2119,12 @@ class CurrencyFragment : Fragment() {
                     panel.alpha = (f / 0.22f).coerceIn(0f, 1f)
                     panel.translationY =
                         (if (showBelow) -10f * density else 10f * density) * (1f - f)
-                    frostView?.alpha = 0.92f * (f / 0.3f).coerceIn(0f, 1f)
+                    val blurFrac = (f / 0.3f).coerceIn(0f, 1f)
+                    if (useLiveKeypadBlur) {
+                        Frost.setLiveBlurRadius(act.binding.keypadSheet, 12f * density * blurFrac)
+                    } else {
+                        frostView?.alpha = 0.92f * blurFrac
+                    }
                 }
                 start()
                 keypadAnimators.add(this)
@@ -1905,6 +2139,27 @@ class CurrencyFragment : Fragment() {
         btnKeypadToggle?.isAccentKey = false
         val overlay = keypadOverlay ?: return
         keypadOverlay = null
+        val wasLiveBlur = keypadLiveBlurActive
+        keypadLiveBlurActive = false
+        val sheet = (activity as? MainActivity)?.binding?.keypadSheet
+        val density = resources.displayMetrics.density
+        if (wasLiveBlur && sheet != null) {
+            ValueAnimator.ofFloat(1f, 0f).apply {
+                duration = 170L
+                interpolator = AccelerateInterpolator(0.8f)
+                addUpdateListener { a ->
+                    val frac = a.animatedValue as Float
+                    Frost.setLiveBlurRadius(sheet, 12f * density * frac)
+                }
+                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: Animator) {
+                        Frost.clearLiveBlur(sheet)
+                    }
+                })
+                start()
+                keypadAnimators.add(this)
+            }
+        }
         for (i in 0 until overlay.childCount - 1) {
             overlay.getChildAt(i).animate().alpha(0f).setDuration(170L).start()
         }
@@ -1925,6 +2180,8 @@ class CurrencyFragment : Fragment() {
         keypadAnimators.forEach { it.cancel() }
         keypadAnimators.clear()
         btnKeypadToggle?.isAccentKey = false
+        Frost.clearLiveBlur((activity as? MainActivity)?.binding?.keypadSheet)
+        keypadLiveBlurActive = false
         keypadOverlay?.let { overlay ->
             (overlay.parent as? FrameLayout)?.removeView(overlay)
         }
@@ -2000,6 +2257,10 @@ class CurrencyFragment : Fragment() {
                 modal.scaleY = scale
                 modal.translationY = 6f * density * step
                 overlay.alpha = 1f - f * f
+                if (pickerLiveBlurActive) {
+                    val blurTarget = (activity as? MainActivity)?.binding?.calculatorContainer
+                    Frost.setLiveBlurRadius(blurTarget, 14f * density * (1f - f))
+                }
             }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
@@ -2027,6 +2288,8 @@ class CurrencyFragment : Fragment() {
             modal.alpha = 1f
             modal.translationY = 0f
         }
+        Frost.clearLiveBlur((activity as? MainActivity)?.binding?.calculatorContainer)
+        pickerLiveBlurActive = false
         pickerList = null
         pickerModal = null
         pickerOverlay = null
@@ -2123,6 +2386,8 @@ class CurrencyFragment : Fragment() {
         // No animation here: the fragment view is going away, and a close that is
         // already mid-shrink would otherwise leave the overlay attached to the
         // activity's root frame.
+        headlineAnimator?.cancel()
+        headlineAnimator = null
         removePickerImmediately()
         removeKeypadImmediately()
         insertedFxRange = null

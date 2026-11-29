@@ -93,6 +93,7 @@ class MainActivity : AppCompatActivity() {
     internal var lastTabDistance: Int = 1
     internal var lastTabDirection: Int = 1
     internal var pendingTabPhysicsPage: Int = -1
+    internal var lastSlidingIndicatorX: Float = 0f
 
     /** Blurred-background About info window overlay. */
     internal var aboutOverlay: FrameLayout? = null
@@ -405,6 +406,8 @@ class MainActivity : AppCompatActivity() {
                 val curCalcTx = endCalcTx - deltaCalc * springFactor
                 calcView.translationX = curCalcTx
                 studioView.translationX = curCalcTx + width
+                val blurProgress = (-curCalcTx / width).coerceIn(0f, 1f)
+                Frost.setLiveBlurRadius(calcView, blurProgress * 16f * resources.displayMetrics.density)
 
                 val scaleBump = 1f + 0.025f * pulse
                 if (clamped == 1) {
@@ -425,6 +428,7 @@ class MainActivity : AppCompatActivity() {
                     studioView.translationX = endCalcTx + width
                     calcView.scaleX = 1f; calcView.scaleY = 1f
                     studioView.scaleX = 1f; studioView.scaleY = 1f
+                    Frost.clearLiveBlur(calcView)
                     if (clamped == 0) {
                         studioView.visibility = View.INVISIBLE
                     } else {
@@ -511,6 +515,8 @@ class MainActivity : AppCompatActivity() {
                         val newCalcTx = (baseCalcTx + dx).coerceIn(-width, 0f)
                         binding.calculatorContainer.translationX = newCalcTx
                         binding.mathWorkspaceContainer.translationX = newCalcTx + width
+                        val dragProgress = (-newCalcTx / width).coerceIn(0f, 1f)
+                        Frost.setLiveBlurRadius(binding.calculatorContainer, dragProgress * 16f * density)
                         return true
                     }
                 }
@@ -602,11 +608,14 @@ class MainActivity : AppCompatActivity() {
                                 binding.tabScroll.scrollTo(curScroll, 0)
                             }
                             binding.tabBarRow.translationX = barKickPx * springFactor
+                            binding.slidingTabIndicator.translationX =
+                                lastSlidingIndicatorX + binding.tabBarRow.translationX
                         }
                         addListener(object : AnimatorListenerAdapter() {
                             override fun onAnimationEnd(animation: Animator) {
                                 if (delta != 0) binding.tabScroll.scrollTo(target, 0)
                                 binding.tabBarRow.translationX = 0f
+                                binding.slidingTabIndicator.translationX = lastSlidingIndicatorX
                             }
                         })
                         start()
@@ -627,6 +636,7 @@ class MainActivity : AppCompatActivity() {
                 positionOffset: Float,
                 positionOffsetPixels: Int
             ) {
+                updateSlidingTabIndicator(position, positionOffset)
                 if (pendingTabPhysicsPage != -1 && pendingTabPhysicsPage == selectedTabIndex) {
                     val currentFloatPos = position + positionOffset
                     if (kotlin.math.abs(currentFloatPos - selectedTabIndex) <= 0.65f) {
@@ -638,13 +648,59 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onPageScrollStateChanged(state: Int) {
-                if (state == ViewPager2.SCROLL_STATE_IDLE && pendingTabPhysicsPage != -1) {
-                    val targetPos = pendingTabPhysicsPage
-                    pendingTabPhysicsPage = -1
-                    triggerTabPagePhysics(targetPos, lastTabDirection, lastTabDistance)
+                if (state == ViewPager2.SCROLL_STATE_IDLE) {
+                    updateSlidingTabIndicator(selectedTabIndex, 0f)
+                    if (pendingTabPhysicsPage != -1) {
+                        val targetPos = pendingTabPhysicsPage
+                        pendingTabPhysicsPage = -1
+                        triggerTabPagePhysics(targetPos, lastTabDirection, lastTabDistance)
+                    }
                 }
             }
         })
+        binding.tabBarRow.post { updateSlidingTabIndicator(selectedTabIndex, 0f) }
+    }
+
+    /**
+     * Continuously positions and elastically stretches the shared sliding pill indicator
+     * underneath [binding.tabBarRow] in sync with ViewPager2 swipe offset.
+     */
+    internal fun updateSlidingTabIndicator(position: Int, positionOffset: Float) {
+        val tabs = listOf(
+            binding.tabHistory, binding.tabBasic, binding.tabExtended,
+            binding.tabTrig, binding.tabFx, binding.tabCurrency, binding.tabCatalog
+        )
+        if (tabs.isEmpty()) return
+        val idx = position.coerceIn(0, tabs.lastIndex)
+        val curTab = tabs[idx]
+        if (curTab.width <= 0) {
+            binding.tabBarRow.post { updateSlidingTabIndicator(selectedTabIndex, 0f) }
+            return
+        }
+        val nextTab = tabs[(idx + 1).coerceAtMost(tabs.lastIndex)]
+        val offset = positionOffset.coerceIn(0f, 1f)
+        val density = resources.displayMetrics.density
+
+        val insetPx = 5f * density
+        val startLeft = curTab.left + insetPx
+        val startRight = curTab.right - insetPx
+        val endLeft = nextTab.left + insetPx
+        val endRight = nextTab.right - insetPx
+
+        // Subtle elastic stretch mid-swipe makes the pill feel fluid across tab gaps.
+        val stretchPx = (Math.sin(offset * Math.PI) * 8.0 * density).toFloat()
+        val interpLeft = startLeft + (endLeft - startLeft) * offset - stretchPx * 0.5f
+        val interpRight = startRight + (endRight - startRight) * offset + stretchPx * 0.5f
+        val targetWidth = (interpRight - interpLeft).toInt().coerceAtLeast((16f * density).toInt())
+
+        val ind = binding.slidingTabIndicator
+        val lp = ind.layoutParams
+        if (lp != null && lp.width != targetWidth) {
+            lp.width = targetWidth
+            ind.layoutParams = lp
+        }
+        lastSlidingIndicatorX = interpLeft
+        ind.translationX = lastSlidingIndicatorX + binding.tabBarRow.translationX
     }
 
     internal fun triggerTabPagePhysics(position: Int, direction: Int, distance: Int) {
@@ -780,9 +836,9 @@ class MainActivity : AppCompatActivity() {
                     currentSecondaryFormula = resultLine
                     // The typed amount stays on the primary display; the converted
                     // answer goes to the answer line, exactly like the main = key.
-                    refreshPrimaryDisplay(pulse = true)
+                    refreshPrimaryDisplay(pulse = false)
                     binding.tvSecondaryDisplay.text = "${outcome.value} [${outcome.unit}]"
-                    displaySpringPulse(binding.tvSecondaryDisplay, 0.035f)
+                    playEqualsCommitTransition()
                 } else {
                     val msg = outcome.error ?: "Conversion error"
                     val errLine = if (msg.length > 40) "⚠ ${msg.take(37)}…" else "Error: $msg"
@@ -978,4 +1034,5 @@ class MainActivity : AppCompatActivity() {
 
 
     internal var keyPopupOverlay: FrameLayout? = null
+    internal var keyPopupAnimator: ValueAnimator? = null
 }

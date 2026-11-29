@@ -323,9 +323,14 @@
                 android:fillViewport="true"
                 android:overScrollMode="never">
 
+            <FrameLayout
+                android:id="@+id/tabBarContainer"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent">
+
             <LinearLayout
                 android:id="@+id/tabBarRow"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:orientation="horizontal"
                 android:gravity="center_horizontal|center_vertical"
@@ -380,7 +385,7 @@
                         android:layout_height="3dp"
                         android:layout_gravity="bottom"
                         android:background="#E58A7B"
-                        android:visibility="visible" />
+                        android:visibility="invisible" />
                 </FrameLayout>
 
                 <!-- Tab 2: Extended Grid -->
@@ -509,6 +514,13 @@
                 </FrameLayout>
 
             </LinearLayout>
+
+            <View
+                android:id="@+id/slidingTabIndicator"
+                android:layout_width="50dp"
+                android:layout_height="3.5dp"
+                android:layout_gravity="bottom|start" />
+            </FrameLayout>
             </HorizontalScrollView>
 
             <FrameLayout

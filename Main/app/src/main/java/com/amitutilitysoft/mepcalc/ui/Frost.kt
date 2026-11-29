@@ -144,6 +144,22 @@ object Frost {
         }
     }
 
+    /** True on Android 12+ (API 31+) where GPU [RenderEffect] blur is available. */
+    fun isLiveBlurSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+    /**
+     * Smoothly sets a live GPU blur radius on [target], clearing the effect cleanly
+     * when [radiusPx] drops to or below 0.25px (Android 12/13 throws if radius <= 0).
+     */
+    fun setLiveBlurRadius(target: View?, radiusPx: Float): Boolean {
+        if (target == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+        if (radiusPx <= 0.25f) {
+            clearLiveBlur(target)
+            return true
+        }
+        return tryLiveBlur(target, radiusPx)
+    }
+
     /** Removes a blur applied by [tryLiveBlur] (no-op where unsupported). */
     fun clearLiveBlur(target: View?) {
         if (target == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return

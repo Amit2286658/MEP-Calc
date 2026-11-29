@@ -88,13 +88,9 @@ fun MainActivity.showAboutInfoWindow() {
     val accentColor = Color.parseColor(if (dark) "#13959B" else "#E58A7B")
     val scrimColor = Color.parseColor(if (dark) "#96141414" else "#88E6E6E6")
 
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        val blurEffect = RenderEffect.createBlurEffect(20f, 20f, Shader.TileMode.CLAMP)
-        binding.calculatorContainer.setRenderEffect(blurEffect)
-        binding.mathWorkspaceContainer.setRenderEffect(blurEffect)
-    }
+    val useLiveBlur = Frost.isLiveBlurSupported()
     val activeContainer = if (currentWorkspacePage == 1) binding.mathWorkspaceContainer else binding.calculatorContainer
-    val blurredBmp = createBlurredBackdropBitmap(activeContainer, radius = 8)
+    val blurredBmp = if (useLiveBlur) null else createBlurredBackdropBitmap(activeContainer, radius = 8)
     aboutBlurredBitmap = blurredBmp
 
     val overlay = FrameLayout(this).apply {
@@ -111,7 +107,7 @@ fun MainActivity.showAboutInfoWindow() {
         val bgImage = ImageView(this).apply {
             setImageBitmap(blurredBmp)
             scaleType = ImageView.ScaleType.FIT_XY
-            alpha = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.35f else 0.92f
+            alpha = 0.92f
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -415,7 +411,11 @@ fun MainActivity.showAboutInfoWindow() {
             val decay = Math.exp(-7.5 * t)
             val pulse = (decay * Math.sin(t * 22.0)).toFloat()
             val springFactor = (decay * (Math.cos(t * 22.0) + (7.5 / 22.0) * Math.sin(t * 22.0))).toFloat()
-            overlay.alpha = (f / 0.28f).coerceIn(0f, 1f)
+            val openFrac = (f / 0.28f).coerceIn(0f, 1f)
+            overlay.alpha = openFrac
+            if (useLiveBlur) {
+                Frost.setLiveBlurRadius(activeContainer, 14f * density * openFrac)
+            }
             val s = 1f - 0.22f * springFactor + 0.04f * pulse
             infoCard.scaleX = s
             infoCard.scaleY = s
@@ -437,10 +437,9 @@ fun MainActivity.dismissAboutInfoWindow() {
     val overlay = aboutOverlay ?: return
     aboutOverlay = null
 
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        binding.calculatorContainer.setRenderEffect(null)
-        binding.mathWorkspaceContainer.setRenderEffect(null)
-    }
+    val useLiveBlur = Frost.isLiveBlurSupported()
+    val density = resources.displayMetrics.density
+    val activeContainer = if (currentWorkspacePage == 1) binding.mathWorkspaceContainer else binding.calculatorContainer
 
     val card = overlay.getChildAt(overlay.childCount - 1)
     ValueAnimator.ofFloat(0f, 1f).apply {
@@ -449,6 +448,9 @@ fun MainActivity.dismissAboutInfoWindow() {
         addUpdateListener { anim ->
             val f = anim.animatedValue as Float
             overlay.alpha = 1f - f
+            if (useLiveBlur) {
+                Frost.setLiveBlurRadius(activeContainer, 14f * density * (1f - f))
+            }
             if (card != null) {
                 val s = 1f - 0.18f * f
                 card.scaleX = s
@@ -457,6 +459,8 @@ fun MainActivity.dismissAboutInfoWindow() {
         }
         addListener(object : AnimatorListenerAdapter() {
             override fun onAnimationEnd(animation: Animator) {
+                Frost.clearLiveBlur(binding.calculatorContainer)
+                Frost.clearLiveBlur(binding.mathWorkspaceContainer)
                 (overlay.parent as? FrameLayout)?.removeView(overlay)
                 aboutBlurredBitmap?.recycle()
                 aboutBlurredBitmap = null
