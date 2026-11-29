@@ -1618,7 +1618,7 @@ class CurrencyFragment : Fragment() {
                 if (useLiveBlur) {
                     val rawB = (f / 0.65f).coerceIn(0f, 1f)
                     val blurProgress = 1f - (1f - rawB) * (1f - rawB)
-                    Frost.setLiveBlurRadius(act.binding.calculatorContainer, 14f * density * blurProgress)
+                    act.setCalculatorLiveBlur(14f * density * blurProgress)
                 }
             }
             addListener(object : AnimatorListenerAdapter() {
@@ -1816,7 +1816,7 @@ class CurrencyFragment : Fragment() {
                 if (useLiveBlur) {
                     val rawB = (f / 0.65f).coerceIn(0f, 1f)
                     val blurProgress = 1f - (1f - rawB) * (1f - rawB)
-                    Frost.setLiveBlurRadius(act.binding.calculatorContainer, 14f * density * blurProgress)
+                    act.setCalculatorLiveBlur(14f * density * blurProgress)
                 }
             }
             addListener(object : AnimatorListenerAdapter() {
@@ -2020,7 +2020,7 @@ class CurrencyFragment : Fragment() {
                 if (useLiveBlur) {
                     val rawB = (f / 0.65f).coerceIn(0f, 1f)
                     val blurProgress = 1f - (1f - rawB) * (1f - rawB)
-                    Frost.setLiveBlurRadius(act.binding.calculatorContainer, 14f * density * blurProgress)
+                    act.setCalculatorLiveBlur(14f * density * blurProgress)
                 }
             }
             addListener(object : AnimatorListenerAdapter() {
@@ -2279,7 +2279,7 @@ class CurrencyFragment : Fragment() {
                     panel.alpha = (f / 0.22f).coerceIn(0f, 1f)
                     panel.translationY =
                         (if (showBelow) -10f * density else 10f * density) * (1f - f)
-                    val bf = (f / 0.62f).coerceIn(0f, 1f); frostView?.alpha = 0.92f * (1f - (1f - bf) * (1f - bf))
+                    val bf = (f / 0.62f).coerceIn(0f, 1f); val eased = 1f - (1f - bf) * (1f - bf); frostView?.alpha = 0.92f * eased; Frost.setLiveBlurRadius(act.binding.winterFrostView, 12f * density * eased)
                 }
                 start()
                 keypadAnimators.add(this)
@@ -2296,8 +2296,26 @@ class CurrencyFragment : Fragment() {
         keypadOverlay = null
         val wasLiveBlur = keypadLiveBlurActive
         keypadLiveBlurActive = false
-        val sheet = (activity as? MainActivity)?.binding?.keypadSheet
+        val act = activity as? MainActivity
+        val sheet = act?.binding?.keypadSheet
+        val frostBg = act?.binding?.winterFrostView
         val density = resources.displayMetrics.density
+        if (frostBg != null && Frost.isLiveBlurSupported()) {
+            ValueAnimator.ofFloat(1f, 0f).apply {
+                duration = 170L
+                interpolator = AccelerateInterpolator(0.8f)
+                addUpdateListener { a ->
+                    Frost.setLiveBlurRadius(frostBg, 12f * density * (a.animatedValue as Float))
+                }
+                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: Animator) {
+                        Frost.clearLiveBlur(frostBg)
+                    }
+                })
+                start()
+                keypadAnimators.add(this)
+            }
+        }
         if (wasLiveBlur && sheet != null) {
             ValueAnimator.ofFloat(1f, 0f).apply {
                 duration = 170L
@@ -2335,7 +2353,7 @@ class CurrencyFragment : Fragment() {
         keypadAnimators.forEach { it.cancel() }
         keypadAnimators.clear()
         btnKeypadToggle?.isAccentKey = false
-        Frost.clearLiveBlur((activity as? MainActivity)?.binding?.keypadSheet)
+        Frost.clearLiveBlur((activity as? MainActivity)?.binding?.keypadSheet); Frost.clearLiveBlur((activity as? MainActivity)?.binding?.winterFrostView)
         keypadLiveBlurActive = false
         keypadOverlay?.let { overlay ->
             (overlay.parent as? FrameLayout)?.removeView(overlay)
@@ -2413,8 +2431,7 @@ class CurrencyFragment : Fragment() {
                 modal.translationY = 6f * density * step
                 overlay.alpha = 1f - f * f
                 if (pickerLiveBlurActive) {
-                    val blurTarget = (activity as? MainActivity)?.binding?.calculatorContainer
-                    Frost.setLiveBlurRadius(blurTarget, 14f * density * (1f - f))
+                    (activity as? MainActivity)?.setCalculatorLiveBlur(14f * density * (1f - f))
                 }
             }
             addListener(object : AnimatorListenerAdapter() {
@@ -2443,7 +2460,7 @@ class CurrencyFragment : Fragment() {
             modal.alpha = 1f
             modal.translationY = 0f
         }
-        Frost.clearLiveBlur((activity as? MainActivity)?.binding?.calculatorContainer)
+        (activity as? MainActivity)?.clearCalculatorLiveBlur()
         pickerLiveBlurActive = false
         pickerList = null
         pickerModal = null

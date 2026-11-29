@@ -98,6 +98,17 @@ class MainActivity : AppCompatActivity() {
     internal var lastTabDirection: Int = 1
     internal var pendingTabPhysicsPage: Int = -1
     internal var lastSlidingIndicatorX: Float = 0f
+    internal var tabChangeFromUserSwipe: Boolean = false
+
+    fun setCalculatorLiveBlur(radiusPx: Float) {
+        Frost.setLiveBlurRadius(binding.calculatorContainer, radiusPx)
+        Frost.setLiveBlurRadius(binding.winterFrostView, radiusPx)
+    }
+
+    fun clearCalculatorLiveBlur() {
+        Frost.clearLiveBlur(binding.calculatorContainer)
+        Frost.clearLiveBlur(binding.winterFrostView)
+    }
 
     /** Blurred-background About info window overlay. */
     internal var aboutOverlay: FrameLayout? = null
@@ -411,7 +422,7 @@ class MainActivity : AppCompatActivity() {
                 calcView.translationX = curCalcTx
                 studioView.translationX = curCalcTx + width
                 val blurProgress = (-curCalcTx / width).coerceIn(0f, 1f)
-                Frost.setLiveBlurRadius(calcView, blurProgress * 16f * resources.displayMetrics.density)
+                setCalculatorLiveBlur(blurProgress * 16f * resources.displayMetrics.density)
 
                 val scaleBump = 1f + 0.025f * pulse
                 if (clamped == 1) {
@@ -432,7 +443,7 @@ class MainActivity : AppCompatActivity() {
                     studioView.translationX = endCalcTx + width
                     calcView.scaleX = 1f; calcView.scaleY = 1f
                     studioView.scaleX = 1f; studioView.scaleY = 1f
-                    Frost.clearLiveBlur(calcView)
+                    clearCalculatorLiveBlur()
                     if (clamped == 0) {
                         studioView.visibility = View.INVISIBLE
                     } else {
@@ -520,7 +531,7 @@ class MainActivity : AppCompatActivity() {
                         binding.calculatorContainer.translationX = newCalcTx
                         binding.mathWorkspaceContainer.translationX = newCalcTx + width
                         val dragProgress = (-newCalcTx / width).coerceIn(0f, 1f)
-                        Frost.setLiveBlurRadius(binding.calculatorContainer, dragProgress * 16f * density)
+                        setCalculatorLiveBlur(dragProgress * 16f * density)
                         return true
                     }
                 }
@@ -578,7 +589,7 @@ class MainActivity : AppCompatActivity() {
                 lastTabDirection = direction
                 selectedTabIndex = position
 
-                updateTabIndicators(animate = true, prevIndex = prevIndex, distance = distance)
+                updateTabIndicators(animate = !tabChangeFromUserSwipe, prevIndex = prevIndex, distance = distance)
 
                 val tabs = listOf(
                     binding.tabHistory, binding.tabBasic, binding.tabExtended,
@@ -654,8 +665,29 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onPageScrollStateChanged(state: Int) {
-                if (state == ViewPager2.SCROLL_STATE_IDLE) {
+                if (state == ViewPager2.SCROLL_STATE_DRAGGING) {
+                    tabChangeFromUserSwipe = true
+                } else if (state == ViewPager2.SCROLL_STATE_IDLE) {
+                    val wasSwipe = tabChangeFromUserSwipe
+                    tabChangeFromUserSwipe = false
                     updateSlidingTabIndicator(selectedTabIndex, 0f)
+                    if (wasSwipe) {
+                        val tabs = listOf(
+                            binding.tabHistory, binding.tabBasic, binding.tabExtended,
+                            binding.tabTrig, binding.tabFx, binding.tabCurrency, binding.tabCatalog
+                        )
+                        val activeTab = tabs.getOrNull(selectedTabIndex)
+                        if (activeTab != null && activeTab.width > 0) {
+                            val accentInt = Color.parseColor(if (isDarkMode) "#26B8C4" else "#E0867A")
+                            binding.tabWaterDrop.playSettleSpring(
+                                activeTab.left + activeTab.width / 2f,
+                                activeTab.height / 2f,
+                                accentInt
+                            )
+                        }
+                        // Ensure final icon tints are crisp even if swipe was cancelled midway
+                        updateTabIndicators(animate = false)
+                    }
                     if (pendingTabPhysicsPage != -1) {
                         val targetPos = pendingTabPhysicsPage
                         pendingTabPhysicsPage = -1
@@ -714,7 +746,7 @@ class MainActivity : AppCompatActivity() {
         val cy = curTab.height / 2f
         val curCx = curTab.left + curTab.width / 2f
         val nextCx = nextTab.left + nextTab.width / 2f
-        binding.tabWaterDrop.updateDragDrop(curCx, nextCx, offset, cy, accentInt)
+        binding.tabWaterDrop.updateSwipeStream(curCx, nextCx, offset, cy, accentInt)
 
         if (offset > 0.01f && offset < 0.99f && idx != (idx + 1).coerceAtMost(tabs.lastIndex)) {
             val tabIcons = listOf(

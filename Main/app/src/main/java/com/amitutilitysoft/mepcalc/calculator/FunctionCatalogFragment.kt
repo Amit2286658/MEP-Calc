@@ -1228,7 +1228,7 @@ class FunctionCatalogFragment : Fragment() {
                     panel.scaleY = scale
                     panel.alpha = (f / 0.22f).coerceIn(0f, 1f)
                     panel.translationY = (if (showBelow) -12f * density else 12f * density) * (1f - f)
-                    val bf = (f / 0.62f).coerceIn(0f, 1f); frostView.alpha = 0.92f * (1f - (1f - bf) * (1f - bf))
+                    val bf = (f / 0.62f).coerceIn(0f, 1f); val eased = 1f - (1f - bf) * (1f - bf); frostView.alpha = 0.92f * eased; Frost.setLiveBlurRadius(act.binding.winterFrostView, 12f * density * eased)
                 }
                 start()
                 filterDropdownAnimators.add(this)
@@ -1243,6 +1243,7 @@ class FunctionCatalogFragment : Fragment() {
 
     /** Collapses the filter dropdown menu with damped-spring shrink and frost fade-out. */
     private fun dismissFilterDropdown() {
+        Frost.clearLiveBlur((activity as? MainActivity)?.binding?.winterFrostView)
         filterDropdownAnimators.forEach { it.cancel() }
         filterDropdownAnimators.clear()
         filterDropdownOverlay?.let { overlay ->
@@ -1456,7 +1457,7 @@ class FunctionCatalogFragment : Fragment() {
                     panel.scaleY = scale
                     panel.alpha = (f / 0.22f).coerceIn(0f, 1f)
                     panel.translationY = (if (showBelow) -12f * density else 12f * density) * (1f - f)
-                    val bf = (f / 0.62f).coerceIn(0f, 1f); frostView?.alpha = 0.92f * (1f - (1f - bf) * (1f - bf))
+                    val bf = (f / 0.62f).coerceIn(0f, 1f); val eased = 1f - (1f - bf) * (1f - bf); frostView?.alpha = 0.92f * eased; Frost.setLiveBlurRadius(act.binding.winterFrostView, 12f * density * eased)
                 }
                 start()
                 padAnimators.add(this)

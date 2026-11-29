@@ -573,7 +573,7 @@ fun MainActivity.showAboutInfoWindow() {
             val openFrac = 1f - (1f - rawOpen) * (1f - rawOpen)
             overlay.alpha = openFrac
             if (useLiveBlur) {
-                Frost.setLiveBlurRadius(activeContainer, 14f * density * openFrac)
+                Frost.setLiveBlurRadius(activeContainer, 14f * density * openFrac); Frost.setLiveBlurRadius(binding.winterFrostView, 14f * density * openFrac)
             }
             val s = 1f - 0.22f * springFactor + 0.04f * pulse
             infoCard.scaleX = s
@@ -608,7 +608,7 @@ fun MainActivity.dismissAboutInfoWindow() {
             val f = anim.animatedValue as Float
             overlay.alpha = 1f - f
             if (useLiveBlur) {
-                Frost.setLiveBlurRadius(activeContainer, 14f * density * (1f - f))
+                Frost.setLiveBlurRadius(activeContainer, 14f * density * (1f - f)); Frost.setLiveBlurRadius(binding.winterFrostView, 14f * density * (1f - f))
             }
             if (card != null) {
                 val s = 1f - 0.18f * f
@@ -619,7 +619,7 @@ fun MainActivity.dismissAboutInfoWindow() {
         addListener(object : AnimatorListenerAdapter() {
             override fun onAnimationEnd(animation: Animator) {
                 Frost.clearLiveBlur(binding.calculatorContainer)
-                Frost.clearLiveBlur(binding.mathWorkspaceContainer)
+                Frost.clearLiveBlur(binding.mathWorkspaceContainer); Frost.clearLiveBlur(binding.winterFrostView)
                 (overlay.parent as? FrameLayout)?.removeView(overlay)
                 aboutBlurredBitmap?.recycle()
                 aboutBlurredBitmap = null

@@ -221,15 +221,12 @@ internal fun MainActivity.updateTabIndicators(
         val cy = toTab.height / 2f
         val evaluator = ArgbEvaluator()
         if (fromTab.width > 0 && toTab.width > 0) {
-            binding.tabWaterDrop.launchDrop(fromCx, toCx, cy, accentInt) { f ->
-                // Drain accent color out of previous icon as the droplet departs (0..0.45)
-                val outFrac = (f / 0.45f).coerceIn(0f, 1f)
-                fromIcon.setColorFilter(evaluator.evaluate(outFrac, accentInt, inactiveInt) as Int)
-                fromIcon.alpha = 1f - 0.45f * outFrac
-                // Pour accent color into target icon as the droplet arrives (0.45..1.0)
-                val inFrac = ((f - 0.45f) / 0.55f).coerceIn(0f, 1f)
-                toIcon.setColorFilter(evaluator.evaluate(inFrac, inactiveInt, accentInt) as Int)
-                toIcon.alpha = 0.55f + 0.45f * inFrac
+            val isNeighbour = kotlin.math.abs(selectedTabIndex - prevIndex) == 1
+            binding.tabWaterDrop.launchTapStream(fromCx, toCx, cy, accentInt, isNeighbour) { p ->
+                fromIcon.setColorFilter(evaluator.evaluate(p, accentInt, inactiveInt) as Int)
+                fromIcon.alpha = 1f - 0.45f * p
+                toIcon.setColorFilter(evaluator.evaluate(p, inactiveInt, accentInt) as Int)
+                toIcon.alpha = 0.55f + 0.45f * p
             }
         } else {
             fromIcon.setColorFilter(inactiveInt); fromIcon.alpha = 0.55f
@@ -589,7 +586,7 @@ internal fun MainActivity.playExitSplashCollapse() {
 
 fun MainActivity.showButtonPopup(anchor: View, text: String) {
     keyPopupAnimator?.cancel(); keyPopupAnimator = null
-    Frost.clearLiveBlur(binding.calculatorContainer)
+    clearCalculatorLiveBlur()
     keyPopupOverlay?.let { (it.parent as? FrameLayout)?.removeView(it) }; keyPopupOverlay = null
     val root = binding.rootFrame; val density = resources.displayMetrics.density
     val popupBg = if (isDarkMode) "#222528" else "#FFFFFF"
@@ -695,7 +692,7 @@ fun MainActivity.showButtonPopup(anchor: View, text: String) {
                 val rawBlur = (f / 0.72f).coerceIn(0f, 1f)
                 val blurFrac = 1f - (1f - rawBlur) * (1f - rawBlur)
                 if (useLiveBlur) {
-                    Frost.setLiveBlurRadius(binding.calculatorContainer, 10f * density * blurFrac)
+                    setCalculatorLiveBlur(10f * density * blurFrac)
                 } else {
                     frostChild?.alpha = 0.92f * blurFrac
                 }
@@ -733,12 +730,12 @@ fun MainActivity.dismissButtonPopup() {
                 interpolator = AccelerateInterpolator(0.8f)
                 addUpdateListener { a ->
                     val frac = a.animatedValue as Float
-                    Frost.setLiveBlurRadius(binding.calculatorContainer, 10f * density * frac)
+                    setCalculatorLiveBlur(10f * density * frac)
                 }
                 addListener(object : AnimatorListenerAdapter() {
                     override fun onAnimationEnd(animation: Animator) {
                         if (animation === keyPopupAnimator) keyPopupAnimator = null
-                        Frost.clearLiveBlur(binding.calculatorContainer)
+                        clearCalculatorLiveBlur()
                     }
                 })
                 start()
@@ -751,7 +748,7 @@ fun MainActivity.dismissButtonPopup() {
             .withEndAction { (overlay.parent as? FrameLayout)?.removeView(overlay) }.start()
         else (overlay.parent as? FrameLayout)?.removeView(overlay)
     } ?: run {
-        if (useLiveBlur) Frost.clearLiveBlur(binding.calculatorContainer)
+        if (useLiveBlur) clearCalculatorLiveBlur()
     }
 }
 

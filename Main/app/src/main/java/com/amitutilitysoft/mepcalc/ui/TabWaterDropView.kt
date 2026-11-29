@@ -10,17 +10,22 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.util.AttributeSet
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
 
 /**
- * Gooey liquid metaball animation rendered behind/around tab icons in `tabBarContainer`.
- * Forms a soft translucent liquid pool around the active tab icon that stretches with
- * concave surface-tension bridges toward the destination tab on swipe or tap, snaps
- * cleanly across distant tabs, and settles with a gentle damped elastic wobble.
+ * Unified liquid-transfer tab animation rendered behind the tab bar icons.
+ *
+ * Underlying mechanism (identical for swipes and direct taps, only speed differs):
+ * - At progress `p` in `0..1` from [fromX] to [toX], the source circle shrinks from
+ *   full radius to 0 while the target circle grows simultaneously from 0 to full radius,
+ *   connected by a tapered liquid stream flowing between them.
+ * - During interactive ViewPager2 swipes, `p` tracks `positionOffset` directly so
+ *   cancelling a swipe midway smoothly reverses the stream from wherever it left off.
+ * - On settlement, a crisp damped spring bounces the resting circle on the active icon.
  */
 class TabWaterDropView @JvmOverloads constructor(
     context: Context,
@@ -29,30 +34,26 @@ class TabWaterDropView @JvmOverloads constructor(
 ) : View(context, attrs, defStyleAttr) {
 
     private var liquidColor: Int = Color.parseColor("#26B8C4")
-    private var poolCx: Float = -1f
+    private var restingCx: Float = -1f
     private var poolCy: Float = 0f
 
-    // Active transition state (drag or tap launch)
-    private var isFlowing: Boolean = false
-    private var fromX: Float = 0f
-    private var toX: Float = 0f
-    private var flowProgress: Float = 0f
-    private var wobblePhase: Float = 0f
-    private var wobbleAmp: Float = 0f
+    private var isStreaming: Boolean = false
+    private var streamFromX: Float = 0f
+    private var streamToX: Float = 0f
+    private var streamProgress: Float = 0f
 
-    private var launchAnimator: ValueAnimator? = null
+    private var springScaleX: Float = 1f
+    private var springScaleY: Float = 1f
+    private var streamAnimator: ValueAnimator? = null
+    private var settleAnimator: ValueAnimator? = null
 
-    private val liquidPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
+    private val liquidPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1.1f * resources.displayMetrics.density
     }
-    private val glintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
-    private val metaballPath = Path()
+    private val glintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val streamPath = Path()
 
     init {
         isClickable = false
@@ -60,63 +61,77 @@ class TabWaterDropView @JvmOverloads constructor(
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
-    /** Snaps the resting liquid cushion behind the active tab icon (e.g. initial layout / theme change). */
+    /** True while a programmatic tap-jump stream animation is running. */
+    val isTapAnimating: Boolean
+        get() = streamAnimator?.isRunning == true
+
+    /** Snaps the resting liquid circle directly onto [cx] without animation. */
     fun snapTo(cx: Float, cy: Float, color: Int) {
-        if (launchAnimator?.isRunning == true) return
-        poolCx = cx
+        if (isTapAnimating) return
+        restingCx = cx
         poolCy = cy
         liquidColor = color
-        isFlowing = false
-        wobbleAmp = 0f
+        isStreaming = false
+        springScaleX = 1f
+        springScaleY = 1f
         invalidate()
     }
 
     /**
-     * Flows the liquid pool from [startX] to [endX] with a gooey surface-tension bridge,
-     * snap-over, and damped liquid wobble on arrival (works for adjacent or distant tabs).
+     * Drives the exact shrink -> stream -> grow state directly from ViewPager2 swipe offset.
+     * Supports live reversal if the user cancels a swipe midway.
      */
-    fun launchDrop(
-        startX: Float,
-        endX: Float,
-        cy: Float,
-        color: Int,
-        onProgress: ((Float) -> Unit)? = null
-    ) {
-        launchAnimator?.cancel()
+    fun updateSwipeStream(fromX: Float, toX: Float, offset: Float, cy: Float, color: Int) {
+        if (isTapAnimating) return
+        settleAnimator?.cancel()
         liquidColor = color
-        fromX = startX
-        toX = endX
         poolCy = cy
-        isFlowing = true
+        val o = offset.coerceIn(0f, 1f)
+        if (o <= 0.005f) {
+            isStreaming = false
+            restingCx = fromX
+        } else if (o >= 0.995f) {
+            isStreaming = false
+            restingCx = toX
+        } else {
+            isStreaming = true
+            streamFromX = fromX
+            streamToX = toX
+            streamProgress = o
+        }
+        springScaleX = 1f
+        springScaleY = 1f
+        invalidate()
+    }
 
-        val dist = abs(endX - startX)
-        val density = resources.displayMetrics.density
-        val dur = (380L + (dist / (density * 3.0f)).toLong().coerceIn(0L, 160L))
+    /**
+     * Plays a crisp damped spring settle on the final resting circle (called when a swipe
+     * or tap finishes landing on a tab).
+     */
+    fun playSettleSpring(cx: Float, cy: Float, color: Int) {
+        if (isTapAnimating) return
+        settleAnimator?.cancel()
+        restingCx = cx
+        poolCy = cy
+        liquidColor = color
+        isStreaming = false
 
-        launchAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = dur
+        settleAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 300L
             interpolator = LinearInterpolator()
             addUpdateListener { anim ->
                 val f = anim.animatedValue as Float
-                flowProgress = f
-                // Damped liquid wobble peaks right as the mass lands (~0.62 -> 1.0)
-                if (f > 0.55f) {
-                    val wf = (f - 0.55f) / 0.45f
-                    wobblePhase = wf * 14f
-                    wobbleAmp = exp(-4.5 * wf).toFloat() * 0.24f
-                } else {
-                    wobbleAmp = 0f
-                }
-                poolCx = toX
-                onProgress?.invoke(f)
+                val t = f * 0.55
+                val osc = (exp(-7.0 * t) * sin(t * 24.0)).toFloat()
+                springScaleX = 1f + 0.16f * osc
+                springScaleY = 1f - 0.12f * osc
                 invalidate()
             }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
-                    if (animation === launchAnimator) launchAnimator = null
-                    isFlowing = false
-                    poolCx = endX
-                    wobbleAmp = 0f
+                    if (animation === settleAnimator) settleAnimator = null
+                    springScaleX = 1f
+                    springScaleY = 1f
                     invalidate()
                 }
             })
@@ -124,40 +139,61 @@ class TabWaterDropView @JvmOverloads constructor(
         }
     }
 
-    /** Continuously stretches the liquid pool between adjacent tabs during ViewPager2 swipe. */
-    fun updateDragDrop(startX: Float, endX: Float, offset: Float, cy: Float, color: Int) {
-        if (launchAnimator?.isRunning == true) return
+    /**
+     * Programmatic tab-icon tap transfer using the exact same shrink -> stream -> grow
+     * mechanism, with snappy duration for direct non-neighbour jumps and settle spring on end.
+     */
+    fun launchTapStream(
+        fromX: Float,
+        toX: Float,
+        cy: Float,
+        color: Int,
+        isNeighbour: Boolean,
+        onProgress: ((Float) -> Unit)? = null
+    ) {
+        streamAnimator?.cancel()
+        settleAnimator?.cancel()
         liquidColor = color
         poolCy = cy
-        val o = offset.coerceIn(0f, 1f)
-        if (o <= 0.01f) {
-            isFlowing = false
-            poolCx = startX
-            wobbleAmp = 0f
-        } else if (o >= 0.99f) {
-            isFlowing = false
-            poolCx = endX
-            wobbleAmp = 0f
-        } else {
-            isFlowing = true
-            fromX = startX
-            toX = endX
-            flowProgress = o
-            wobbleAmp = 0f
+        streamFromX = fromX
+        streamToX = toX
+        isStreaming = true
+        springScaleX = 1f
+        springScaleY = 1f
+
+        val dur = if (isNeighbour) 220L else 145L
+        streamAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = dur
+            interpolator = DecelerateInterpolator(1.5f)
+            addUpdateListener { anim ->
+                val p = anim.animatedValue as Float
+                streamProgress = p
+                onProgress?.invoke(p)
+                invalidate()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (animation === streamAnimator) streamAnimator = null
+                    isStreaming = false
+                    restingCx = toX
+                    onProgress?.invoke(1f)
+                    playSettleSpring(toX, cy, color)
+                }
+            })
+            start()
         }
-        invalidate()
     }
 
     override fun onDetachedFromWindow() {
-        launchAnimator?.cancel()
-        launchAnimator = null
+        streamAnimator?.cancel(); streamAnimator = null
+        settleAnimator?.cancel(); settleAnimator = null
         super.onDetachedFromWindow()
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (width <= 0 || height <= 0) return
-        if (!isFlowing && poolCx < 0f) return
+        if (!isStreaming && restingCx < 0f) return
 
         val density = resources.displayMetrics.density
         val r = Color.red(liquidColor)
@@ -166,70 +202,54 @@ class TabWaterDropView @JvmOverloads constructor(
         val baseR = 14.5f * density
         val cy = if (poolCy > 0f) poolCy else height / 2f
 
-        liquidPaint.color = Color.argb(56, r, g, b)
-        rimPaint.color = Color.argb(115, r, g, b)
+        liquidPaint.color = Color.argb(58, r, g, b)
+        rimPaint.color = Color.argb(122, r, g, b)
         glintPaint.color = Color.argb(95, 255, 255, 255)
 
-        if (!isFlowing) {
-            // Calm resting liquid droplet cushion behind the active tab icon
-            canvas.drawCircle(poolCx, cy, baseR, liquidPaint)
-            canvas.drawCircle(poolCx, cy, baseR, rimPaint)
-            canvas.drawCircle(poolCx - baseR * 0.28f, cy - baseR * 0.30f, baseR * 0.22f, glintPaint)
+        if (!isStreaming) {
+            val rx = baseR * springScaleX
+            val ry = baseR * springScaleY
+            canvas.drawOval(restingCx - rx, cy - ry, restingCx + rx, cy + ry, liquidPaint)
+            canvas.drawOval(restingCx - rx, cy - ry, restingCx + rx, cy + ry, rimPaint)
+            canvas.drawCircle(restingCx - rx * 0.28f, cy - ry * 0.30f, baseR * 0.20f, glintPaint)
             return
         }
 
-        val f = flowProgress.coerceIn(0f, 1f)
-        // Leading edge rushes ahead, trailing edge pulls with liquid inertia
-        val leadF = (1f - (1f - f) * (1f - f) * (1f - f)).coerceIn(0f, 1f)
-        val trailF = (f * f * (3f - 2f * f) * 0.92f + f * 0.08f).coerceIn(0f, 1f)
-        val leadX = fromX + (toX - fromX) * leadF
-        val trailX = fromX + (toX - fromX) * trailF
-        val span = abs(leadX - trailX)
+        val p = streamProgress.coerceIn(0f, 1f)
+        // Source circle shrinks simultaneously as target circle grows
+        val rFrom = baseR * (1f - p)
+        val rTo = baseR * p
+        val streamStrength = sin(p * Math.PI).toFloat()
 
-        // Volume conservation: as the blob stretches horizontally, radii slim slightly
-        val stretch = sin(f * Math.PI).toFloat()
-        val wobbleX = 1f + wobbleAmp * sin(wobblePhase.toDouble()).toFloat()
-        val wobbleY = 1f - wobbleAmp * 0.7f * sin(wobblePhase.toDouble()).toFloat()
+        // Liquid stream flowing from source to target
+        if (streamStrength > 0.02f && abs(streamToX - streamFromX) > 2f * density) {
+            val midX = (streamFromX + streamToX) * 0.5f
+            val neckHalf = (baseR * 0.26f * streamStrength).coerceAtLeast(1.4f * density)
+            val fromHalf = (rFrom * 0.58f).coerceAtLeast(neckHalf)
+            val toHalf = (rTo * 0.58f).coerceAtLeast(neckHalf)
 
-        val leadR = baseR * (0.76f + 0.24f * (1f - stretch * 0.55f))
-        val trailR = baseR * (0.58f + 0.42f * (1f - f)) * (1f - stretch * 0.25f)
+            streamPath.rewind()
+            streamPath.moveTo(streamFromX, cy - fromHalf)
+            streamPath.quadTo(midX, cy - neckHalf, streamToX, cy - toHalf)
+            streamPath.lineTo(streamToX, cy + toHalf)
+            streamPath.quadTo(midX, cy + neckHalf, streamFromX, cy + fromHalf)
+            streamPath.close()
 
-        if (span < 2f * density) {
-            // Settling wobble on destination icon
-            val rx = baseR * wobbleX
-            val ry = baseR * wobbleY
-            canvas.drawOval(leadX - rx, cy - ry, leadX + rx, cy + ry, liquidPaint)
-            canvas.drawOval(leadX - rx, cy - ry, leadX + rx, cy + ry, rimPaint)
-            canvas.drawCircle(leadX - rx * 0.28f, cy - ry * 0.30f, baseR * 0.20f, glintPaint)
-            return
+            liquidPaint.color = Color.argb((46f + 22f * streamStrength).toInt(), r, g, b)
+            canvas.drawPath(streamPath, liquidPaint)
         }
 
-        // True gooey metaball silhouette: concave surface-tension neck between trail & lead blobs
-        val leftX = minOf(leadX, trailX)
-        val rightX = maxOf(leadX, trailX)
-        val leftR = if (leadX <= trailX) leadR else trailR
-        val rightR = if (leadX <= trailX) trailR else leadR
-        val midX = (leftX + rightX) * 0.5f
-        val neckPinch = (minOf(leftR, rightR) * (0.72f - 0.44f * stretch)).coerceAtLeast(2.2f * density)
-
-        metaballPath.rewind()
-        metaballPath.moveTo(leftX, cy - leftR)
-        metaballPath.quadTo(midX, cy - neckPinch, rightX, cy - rightR)
-        metaballPath.cubicTo(
-            rightX + rightR * 1.15f, cy - rightR * 0.85f,
-            rightX + rightR * 1.15f, cy + rightR * 0.85f,
-            rightX, cy + rightR
-        )
-        metaballPath.quadTo(midX, cy + neckPinch, leftX, cy + leftR)
-        metaballPath.cubicTo(
-            leftX - leftR * 1.15f, cy + leftR * 0.85f,
-            leftX - leftR * 1.15f, cy - leftR * 0.85f,
-            leftX, cy - leftR
-        )
-        metaballPath.close()
-
-        canvas.drawPath(metaballPath, liquidPaint)
-        canvas.drawPath(metaballPath, rimPaint)
-        canvas.drawCircle(leadX - leadR * 0.25f, cy - leadR * 0.28f, leadR * 0.22f, glintPaint)
+        liquidPaint.color = Color.argb(58, r, g, b)
+        if (rFrom > 1.2f * density) {
+            canvas.drawCircle(streamFromX, cy, rFrom, liquidPaint)
+            canvas.drawCircle(streamFromX, cy, rFrom, rimPaint)
+        }
+        if (rTo > 1.2f * density) {
+            canvas.drawCircle(streamToX, cy, rTo, liquidPaint)
+            canvas.drawCircle(streamToX, cy, rTo, rimPaint)
+            if (rTo > baseR * 0.35f) {
+                canvas.drawCircle(streamToX - rTo * 0.28f, cy - rTo * 0.30f, rTo * 0.20f, glintPaint)
+            }
+        }
     }
 }
