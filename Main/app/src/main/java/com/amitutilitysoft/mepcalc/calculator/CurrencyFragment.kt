@@ -52,6 +52,7 @@ class CurrencyFragment : Fragment() {
     private var tvFromName: TextView? = null
 
     private var btnSwap: NeumorphicKeyView? = null
+    private var swapSpinAnimator: ValueAnimator? = null
 
     private var toCard: LinearLayout? = null
     private var tvToLabel: TextView? = null
@@ -746,11 +747,17 @@ class CurrencyFragment : Fragment() {
 
     private fun formatCompact(v: Double): String {
         if (v.isNaN() || v.isInfinite()) return "—"
-        return if (kotlin.math.abs(v) >= 1000.0 || (v != 0.0 && kotlin.math.abs(v) < 0.01)) {
-            String.format(Locale.US, "%.4g", v)
-        } else {
-            String.format(Locale.US, "%.4f", v).trimEnd('0').trimEnd('.')
+        val a = kotlin.math.abs(v)
+        if (a >= 1e12 || (v != 0.0 && a < 1e-6)) {
+            return String.format(Locale.US, "%.4e", v)
         }
+        val pattern = when {
+            a >= 100.0 -> "#,##0.##"
+            a >= 1.0 -> "#,##0.####"
+            else -> "0.######"
+        }
+        val symbols = java.text.DecimalFormatSymbols(Locale.US)
+        return java.text.DecimalFormat(pattern, symbols).format(v)
     }
 
     // =========================================================================
@@ -1018,19 +1025,24 @@ class CurrencyFragment : Fragment() {
 
     private fun animateSwapChoreography(dp: (Float) -> Int) {
         btnSwap?.let { swap ->
-            swap.animate().cancel()
-            // Always lock pivot to the button's geometric center so rotation stays in place.
-            if (swap.width > 0 && swap.height > 0) {
-                swap.pivotX = swap.width / 2f
-                swap.pivotY = swap.height / 2f
+            swapSpinAnimator?.cancel()
+            // Rotate only the foreground glyph so the neumorphic highlight & shade stay fixed.
+            val startDeg = swap.glyphRotationDeg
+            val endDeg = startDeg + 180f
+            swapSpinAnimator = ValueAnimator.ofFloat(startDeg, endDeg).apply {
+                duration = 320L
+                interpolator = OvershootInterpolator(1.35f)
+                addUpdateListener { anim ->
+                    swap.glyphRotationDeg = anim.animatedValue as Float
+                }
+                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: Animator) {
+                        if (animation === swapSpinAnimator) swapSpinAnimator = null
+                        swap.glyphRotationDeg = endDeg % 360f
+                    }
+                })
+                start()
             }
-            swap.scaleX = 1f
-            swap.scaleY = 1f
-            swap.animate()
-                .rotationBy(180f)
-                .setDuration(320L)
-                .setInterpolator(OvershootInterpolator(1.35f))
-                .start()
         }
         val shift = dp(14f).toFloat()
         fromCard?.let { card ->
@@ -1128,6 +1140,8 @@ class CurrencyFragment : Fragment() {
     private fun renderInflationUnavailable() {
         val dark = (activity as? MainActivity)?.isDarkMode ?: false
         val secondary = Color.parseColor(if (dark) "#8B95A0" else "#666666")
+        swapSpinAnimator?.cancel()
+        swapSpinAnimator = null
         headlineAnimator?.cancel()
         headlineAnimator = null
         lastHeadlinePct = null

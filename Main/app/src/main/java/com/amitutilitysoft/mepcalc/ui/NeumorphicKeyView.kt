@@ -98,6 +98,18 @@ class NeumorphicKeyView @JvmOverloads constructor(
             }
         }
 
+    /**
+     * Rotates only the key's foreground text/glyph around the center while keeping
+     * the neumorphic surface and dual shadows fixed to the global light direction.
+     */
+    var glyphRotationDeg: Float = 0f
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidate()
+            }
+        }
+
     private var isKeyPressed: Boolean = false
     private var longPressConsumed: Boolean = false
     /** Notified with `true` when a hold turns into a long-press, `false` when
@@ -297,7 +309,14 @@ class NeumorphicKeyView @JvmOverloads constructor(
         if (bmp != null) {
             canvas.drawBitmap(bmp, 0f, 0f, bitmapPaint)
         }
-        super.onDraw(canvas)
+        if (glyphRotationDeg != 0f && width > 0 && height > 0) {
+            val save = canvas.save()
+            canvas.rotate(glyphRotationDeg, width / 2f, height / 2f)
+            super.onDraw(canvas)
+            canvas.restoreToCount(save)
+        } else {
+            super.onDraw(canvas)
+        }
         if (showLensIcon && width > 0 && height > 0) {
             val density = resources.displayMetrics.density
             val cx = width / 2f

@@ -4,8 +4,8 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.util.TypedValue
-import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
+import android.widget.FrameLayout
 import android.widget.TextView
 import android.view.View
 import android.view.animation.LinearInterpolator
@@ -388,14 +388,21 @@ internal fun MainActivity.animateDisplayTextSwap(
     onAfterTextSet: (() -> Unit)? = null
 ) {
     val oldText = target.text?.toString().orEmpty()
-    val parent = target.parent as? ViewGroup
+    val overlayHost = binding.rootFrame
     val density = resources.displayMetrics.density
     val slidePx = 32f * density
 
     displayPulseAnimators.removeAll { (v, a) -> if (v === target) { a.cancel(); true } else false }
     target.animate().cancel()
 
-    if (parent != null && target.width > 0 && target.height > 0 && oldText.isNotEmpty() && oldText != newText) {
+    if (target.width > 0 && target.height > 0 && oldText.isNotEmpty() && oldText != newText) {
+        val targetLoc = IntArray(2)
+        val hostLoc = IntArray(2)
+        target.getLocationInWindow(targetLoc)
+        overlayHost.getLocationInWindow(hostLoc)
+        val leftInHost = targetLoc[0] - hostLoc[0]
+        val topInHost = targetLoc[1] - hostLoc[1]
+
         val ghost = TextView(this).apply {
             text = oldText
             setTextSize(TypedValue.COMPLEX_UNIT_PX, target.textSize)
@@ -406,21 +413,26 @@ internal fun MainActivity.animateDisplayTextSwap(
             includeFontPadding = target.includeFontPadding
             fontFeatureSettings = target.fontFeatureSettings
             maxLines = target.maxLines
+            setHorizontallyScrolling(true)
             setPadding(target.paddingLeft, target.paddingTop, target.paddingRight, target.paddingBottom)
             isClickable = false
             isFocusable = false
-            layoutParams = ViewGroup.LayoutParams(target.width, target.height)
-            x = target.x
-            y = target.y
             alpha = target.alpha
+            layoutParams = FrameLayout.LayoutParams(target.width, target.height).apply {
+                leftMargin = leftInHost
+                topMargin = topInHost
+            }
         }
-        parent.addView(ghost)
+        overlayHost.addView(ghost)
+        if (target.scrollX != 0) {
+            ghost.scrollTo(target.scrollX, 0)
+        }
         ghost.animate()
             .translationX(-slidePx)
             .alpha(0f)
             .setDuration(220L)
             .setInterpolator(DecelerateInterpolator(1.6f))
-            .withEndAction { parent.removeView(ghost) }
+            .withEndAction { overlayHost.removeView(ghost) }
             .start()
     }
 
