@@ -4,28 +4,39 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
-import android.graphics.Path
+import android.graphics.RenderEffect
+import android.graphics.RuntimeShader
+import android.graphics.Shader
+import android.os.Build
 import android.util.AttributeSet
 import android.view.View
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
-import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.pow
 import kotlin.math.sin
 
 /**
- * Solid accent-colored liquid seeping animation rendered behind the tab icons.
+ * True cross-API Gooey Liquid Metaball animation for the tab bar:
+ * - API 33+ (Android 13+): GPU `RenderEffect.createBlurEffect` chained into an AGSL
+ *   `RuntimeShader` with anti-aliased `smoothstep` alpha thresholding and exact accent RGB
+ *   color preservation (no dark fringes or color shifts).
+ * - API 31–32 (Android 12): GPU `RenderEffect.createBlurEffect` chained into an
+ *   alpha-threshold `ColorMatrixColorFilter`.
+ * - API 26–30 (Pre-Android 12): `BlurMaskFilter` + `ColorMatrixColorFilter` inside a
+ *   composited `saveLayer`.
  *
- * - Resting state: a crisp solid accent droplet sits behind the active tab icon (which
- *   renders white on top of it).
- * - Swipe / Tap transition (`p` in `0..1`): the source droplet shrinks while a solid
- *   liquid lobe + concave surface-tension neck seeps across into the growing target
- *   droplet. Cancelling a swipe midway smoothly reverses the seep from wherever it left off.
- * - Settlement: a crisp damped squash-and-stretch spring settles the droplet onto the icon.
+ * Underlying motion:
+ * - Swipes drive `p` directly from ViewPager2 `positionOffset` (reversing smoothly if
+ *   cancelled midway), while direct tab clicks reuse the exact same motion at snappy speed.
+ * - Source circle shrinks while a bridging gooey droplet flows into the growing target
+ *   circle, then settles with a crisp damped spring bounce.
  */
 class TabWaterDropView @JvmOverloads constructor(
     context: Context,
@@ -33,7 +44,22 @@ class TabWaterDropView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
 
+    companion object {
+        private const val GOOEY_AGSL = """
+            uniform shader composable;
+            uniform vec3 uColor;
+            uniform float uThreshold;
+            uniform float uEdge;
+            half4 main(float2 fragCoord) {
+                half4 c = composable.eval(fragCoord);
+                float a = smoothstep(uThreshold - uEdge, uThreshold + uEdge, c.a);
+                return half4(uColor * a, a);
+            }
+        """
+    }
+
     private var liquidColor: Int = Color.parseColor("#26B8C4")
+    private var appliedEffectColor: Int = Int.MIN_VALUE
     private var restingCx: Float = -1f
     private var poolCy: Float = 0f
 
@@ -47,27 +73,92 @@ class TabWaterDropView @JvmOverloads constructor(
     private var streamAnimator: ValueAnimator? = null
     private var settleAnimator: ValueAnimator? = null
 
-    private val solidPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val glintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val density = resources.displayMetrics.density
+    private val blurRadiusPx = 7.5f * density
+
+    private val circlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.argb(64, 255, 255, 255)
     }
-    private val streamPath = Path()
+
+    // Pre-API 31 fallback paints (BlurMaskFilter + alpha-threshold ColorMatrix)
+    private val legacyBlurPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        maskFilter = BlurMaskFilter(blurRadiusPx, BlurMaskFilter.Blur.NORMAL)
+    }
+    private val legacyThresholdPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        colorFilter = ColorMatrixColorFilter(
+            ColorMatrix(
+                floatArrayOf(
+                    1f, 0f, 0f, 0f, 0f,
+                    0f, 1f, 0f, 0f, 0f,
+                    0f, 0f, 1f, 0f, 0f,
+                    0f, 0f, 0f, 24f, -2900f
+                )
+            )
+        )
+    }
 
     init {
         isClickable = false
         isFocusable = false
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            setLayerType(LAYER_TYPE_SOFTWARE, null)
+        }
+        applyGooeyRenderEffect(liquidColor)
     }
 
     val isTapAnimating: Boolean
         get() = streamAnimator?.isRunning == true
+
+    private fun applyGooeyRenderEffect(color: Int) {
+        val solid = color or (0xFF shl 24)
+        if (solid == appliedEffectColor) return
+        appliedEffectColor = solid
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching {
+                val blur = RenderEffect.createBlurEffect(
+                    blurRadiusPx, blurRadiusPx, Shader.TileMode.CLAMP
+                )
+                val shader = RuntimeShader(GOOEY_AGSL).apply {
+                    setFloatUniform(
+                        "uColor",
+                        Color.red(solid) / 255f,
+                        Color.green(solid) / 255f,
+                        Color.blue(solid) / 255f
+                    )
+                    setFloatUniform("uThreshold", 0.48f)
+                    setFloatUniform("uEdge", 0.055f)
+                }
+                val threshold = RenderEffect.createRuntimeShaderEffect(shader, "composable")
+                setRenderEffect(RenderEffect.createChainEffect(threshold, blur))
+            }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                val blur = RenderEffect.createBlurEffect(
+                    blurRadiusPx, blurRadiusPx, Shader.TileMode.CLAMP
+                )
+                val cm = ColorMatrix(
+                    floatArrayOf(
+                        1f, 0f, 0f, 0f, 0f,
+                        0f, 1f, 0f, 0f, 0f,
+                        0f, 0f, 1f, 0f, 0f,
+                        0f, 0f, 0f, 24f, -2900f
+                    )
+                )
+                val filter = RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(cm))
+                setRenderEffect(RenderEffect.createChainEffect(filter, blur))
+            }
+        }
+    }
 
     fun snapTo(cx: Float, cy: Float, color: Int) {
         if (isTapAnimating) return
         restingCx = cx
         poolCy = cy
         liquidColor = color
+        applyGooeyRenderEffect(color)
         isStreaming = false
         springScaleX = 1f
         springScaleY = 1f
@@ -78,6 +169,7 @@ class TabWaterDropView @JvmOverloads constructor(
         if (isTapAnimating) return
         settleAnimator?.cancel()
         liquidColor = color
+        applyGooeyRenderEffect(color)
         poolCy = cy
         val o = offset.coerceIn(0f, 1f)
         if (o <= 0.005f) {
@@ -103,17 +195,18 @@ class TabWaterDropView @JvmOverloads constructor(
         restingCx = cx
         poolCy = cy
         liquidColor = color
+        applyGooeyRenderEffect(color)
         isStreaming = false
 
         settleAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 310L
+            duration = 320L
             interpolator = LinearInterpolator()
             addUpdateListener { anim ->
                 val f = anim.animatedValue as Float
                 val t = f * 0.55
                 val osc = (exp(-7.0 * t) * sin(t * 24.0)).toFloat()
-                springScaleX = 1f + 0.17f * osc
-                springScaleY = 1f - 0.13f * osc
+                springScaleX = 1f + 0.16f * osc
+                springScaleY = 1f - 0.12f * osc
                 invalidate()
             }
             addListener(object : AnimatorListenerAdapter() {
@@ -139,6 +232,7 @@ class TabWaterDropView @JvmOverloads constructor(
         streamAnimator?.cancel()
         settleAnimator?.cancel()
         liquidColor = color
+        applyGooeyRenderEffect(color)
         poolCy = cy
         streamFromX = fromX
         streamToX = toX
@@ -146,10 +240,10 @@ class TabWaterDropView @JvmOverloads constructor(
         springScaleX = 1f
         springScaleY = 1f
 
-        val dur = if (isNeighbour) 230L else 150L
+        val dur = if (isNeighbour) 260L else 185L
         streamAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = dur
-            interpolator = DecelerateInterpolator(1.45f)
+            interpolator = DecelerateInterpolator(1.4f)
             addUpdateListener { anim ->
                 val p = anim.animatedValue as Float
                 streamProgress = p
@@ -180,69 +274,60 @@ class TabWaterDropView @JvmOverloads constructor(
         if (width <= 0 || height <= 0) return
         if (!isStreaming && restingCx < 0f) return
 
-        val density = resources.displayMetrics.density
-        val baseR = 14.5f * density
-        val cy = if (poolCy > 0f) poolCy else height / 2f
+        val solid = liquidColor or (0xFF shl 24)
+        val useLegacy = Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+        val paint = if (useLegacy) {
+            legacyBlurPaint.color = solid
+            legacyBlurPaint
+        } else {
+            circlePaint.color = solid
+            circlePaint
+        }
 
-        // 100% solid accent color
-        solidPaint.color = liquidColor or (0xFF shl 24)
+        val saveLayer = if (useLegacy) {
+            canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), legacyThresholdPaint)
+        } else {
+            -1
+        }
+
+        drawGooeyCircles(canvas, paint)
+
+        if (useLegacy && saveLayer >= 0) {
+            canvas.restoreToCount(saveLayer)
+        }
+    }
+
+    private fun drawGooeyCircles(canvas: Canvas, paint: Paint) {
+        // Radius sized so blur halo stays cleanly inside the 38-42dp tab bar height
+        val baseR = 13.5f * density
+        val cy = if (poolCy > 0f) poolCy else height / 2f
 
         if (!isStreaming) {
             val rx = baseR * springScaleX
             val ry = baseR * springScaleY
-            canvas.drawOval(restingCx - rx, cy - ry, restingCx + rx, cy + ry, solidPaint)
-            canvas.drawCircle(restingCx - rx * 0.28f, cy - ry * 0.30f, baseR * 0.20f, glintPaint)
+            canvas.drawOval(restingCx - rx, cy - ry, restingCx + rx, cy + ry, paint)
             return
         }
 
         val p = streamProgress.coerceIn(0f, 1f)
-        val dist = abs(streamToX - streamFromX)
-        val dir = if (streamToX >= streamFromX) 1f else -1f
+        // Source circle shrinks while target circle grows simultaneously
+        val rFrom = baseR * (1f - p).toDouble().pow(0.75).toFloat()
+        val rTo = baseR * p.toDouble().pow(0.75).toFloat()
 
-        // Source circle shrinks while target circle swells smoothly (volume-like curve)
-        val rFrom = baseR * (1f - p).toDouble().pow(0.78).toFloat()
-        val rTo = baseR * p.toDouble().pow(0.78).toFloat()
-        val bridgeEnv = sin(p * Math.PI).toFloat()
+        // Traveling gooey droplet bridges the space between source and target so the
+        // blur+threshold shader naturally pulls out a real organic liquid neck & snaps it!
+        val env = sin(p * Math.PI).toFloat()
+        val midX = streamFromX + (streamToX - streamFromX) * p
+        val midR = baseR * (0.72f * env + 0.16f)
 
-        // Migrating liquid drop crest that seeps along the bridge from source to target
-        val seepX = streamFromX + (streamToX - streamFromX) * p
-        val seepR = baseR * (0.46f * bridgeEnv)
-
-        if (dist > 2f * density && bridgeEnv > 0.02f) {
-            // Concave metaball bridge from source -> seeping crest -> target
-            val neck1X = (streamFromX + seepX) * 0.5f
-            val neck2X = (seepX + streamToX) * 0.5f
-            val neck1H = (minOf(rFrom, seepR).coerceAtLeast(1.8f * density) * 0.52f).coerceAtLeast(1.6f * density)
-            val neck2H = (minOf(rTo, seepR).coerceAtLeast(1.8f * density) * 0.52f).coerceAtLeast(1.6f * density)
-
-            val fromEdgeX = streamFromX + dir * (rFrom * 0.15f)
-            val toEdgeX = streamToX - dir * (rTo * 0.15f)
-            val fromH = (rFrom * 0.78f).coerceAtLeast(neck1H)
-            val toH = (rTo * 0.78f).coerceAtLeast(neck2H)
-
-            streamPath.rewind()
-            streamPath.moveTo(fromEdgeX, cy - fromH)
-            streamPath.quadTo(neck1X, cy - neck1H, seepX, cy - seepR)
-            streamPath.quadTo(neck2X, cy - neck2H, toEdgeX, cy - toH)
-            streamPath.lineTo(toEdgeX, cy + toH)
-            streamPath.quadTo(neck2X, cy + neck2H, seepX, cy + seepR)
-            streamPath.quadTo(neck1X, cy + neck1H, fromEdgeX, cy + fromH)
-            streamPath.close()
-
-            canvas.drawPath(streamPath, solidPaint)
-            if (seepR > 1.5f * density) {
-                canvas.drawCircle(seepX, cy, seepR, solidPaint)
-            }
+        if (rFrom > 1.0f * density) {
+            canvas.drawCircle(streamFromX, cy, rFrom, paint)
         }
-
-        if (rFrom > 1.2f * density) {
-            canvas.drawCircle(streamFromX, cy, rFrom, solidPaint)
+        if (midR > 1.0f * density) {
+            canvas.drawCircle(midX, cy, midR, paint)
         }
-        if (rTo > 1.2f * density) {
-            canvas.drawCircle(streamToX, cy, rTo, solidPaint)
-            if (rTo > baseR * 0.42f) {
-                canvas.drawCircle(streamToX - rTo * 0.28f, cy - rTo * 0.30f, rTo * 0.19f, glintPaint)
-            }
+        if (rTo > 1.0f * density) {
+            canvas.drawCircle(streamToX, cy, rTo, paint)
         }
     }
 }
