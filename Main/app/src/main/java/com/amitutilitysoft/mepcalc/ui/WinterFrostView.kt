@@ -29,6 +29,14 @@ import kotlin.random.Random
  */
 private const val AMBIENT_SCENE_ALPHA = 0.5f
 
+/**
+ * Dense decorative scenes (Liquid Blobs, City Traffic, Eiffel Tower) receive an
+ * additional opacity layer on top of [AMBIENT_SCENE_ALPHA] so their busy detail
+ * recedes further than the calmer atmospheres. Net opacity is the product of
+ * the two constants (currently ~30%).
+ */
+private const val BUSY_SCENE_ALPHA = 0.6f
+
 enum class LightAtmosphere(val key: String, val label: String) {
     WINDY_LEAVES("windy_leaves", "Windy Leaves"),
     SUNNY_FLARES("sunny_flares", "Sunny Flares"),
@@ -713,6 +721,11 @@ class WinterFrostView @JvmOverloads constructor(
         } finally {
             canvas.restoreToCount(layer)
         }
+        // The moon is drawn outside the ambient wash so it stays luminous while
+        // the rest of the night sky recedes behind the UI.
+        if (isDarkMode && darkMode == DarkAtmosphere.MOON_NIGHT) {
+            drawMoonBackdrop(canvas, w, h)
+        }
     }
 
     private fun drawSceneContent(canvas: Canvas, w: Float, h: Float, alphaBoost: Float) {
@@ -721,8 +734,6 @@ class WinterFrostView @JvmOverloads constructor(
         }
         if (!isDarkMode && lightMode == LightAtmosphere.SUNNY_FLARES) {
             drawSunBackdrop(canvas, w, h, alphaBoost)
-        } else if (isDarkMode && darkMode == DarkAtmosphere.MOON_NIGHT) {
-            drawMoonBackdrop(canvas, w, h)
         }
 
         if (isDarkMode) {
@@ -730,18 +741,31 @@ class WinterFrostView @JvmOverloads constructor(
                 DarkAtmosphere.WINTER_SNOW -> drawWinterSnow(canvas, w, h, alphaBoost)
                 DarkAtmosphere.RAINING_NIGHT -> drawRainingNight(canvas, w, h, alphaBoost)
                 DarkAtmosphere.MOON_NIGHT -> drawMoonStarsAndMist(canvas, w, h, alphaBoost)
-                DarkAtmosphere.METABALLS -> drawMetaballs(canvas, w, h, alphaBoost)
-                DarkAtmosphere.CITY_TRAFFIC -> drawCityTraffic(canvas, w, h, alphaBoost, dark = true)
-                DarkAtmosphere.EIFFEL_TOWER -> drawEiffelTowerScene(canvas, w, h, alphaBoost, dark = true)
+                DarkAtmosphere.METABALLS -> drawSubdued(canvas, w, h) { drawMetaballs(canvas, w, h, alphaBoost) }
+                DarkAtmosphere.CITY_TRAFFIC -> drawSubdued(canvas, w, h) { drawCityTraffic(canvas, w, h, alphaBoost, dark = true) }
+                DarkAtmosphere.EIFFEL_TOWER -> drawSubdued(canvas, w, h) { drawEiffelTowerScene(canvas, w, h, alphaBoost, dark = true) }
             }
         } else {
             when (lightMode) {
                 LightAtmosphere.WINDY_LEAVES -> drawWindyLeaves(canvas, w, h, alphaBoost)
                 LightAtmosphere.SUNNY_FLARES -> drawSunnyFlareBlooms(canvas, w, h, alphaBoost)
-                LightAtmosphere.METABALLS -> drawMetaballs(canvas, w, h, alphaBoost)
-                LightAtmosphere.CITY_TRAFFIC -> drawCityTraffic(canvas, w, h, alphaBoost, dark = false)
-                LightAtmosphere.EIFFEL_TOWER -> drawEiffelTowerScene(canvas, w, h, alphaBoost, dark = false)
+                LightAtmosphere.METABALLS -> drawSubdued(canvas, w, h) { drawMetaballs(canvas, w, h, alphaBoost) }
+                LightAtmosphere.CITY_TRAFFIC -> drawSubdued(canvas, w, h) { drawCityTraffic(canvas, w, h, alphaBoost, dark = false) }
+                LightAtmosphere.EIFFEL_TOWER -> drawSubdued(canvas, w, h) { drawEiffelTowerScene(canvas, w, h, alphaBoost, dark = false) }
             }
+        }
+    }
+
+    /**
+     * Draws a dense decorative scene through an extra opacity layer so it sits
+     * further back than the calmer atmospheres (applies to both light and dark).
+     */
+    private inline fun drawSubdued(canvas: Canvas, w: Float, h: Float, block: () -> Unit) {
+        val layer = canvas.saveLayerAlpha(0f, 0f, w, h, (BUSY_SCENE_ALPHA * 255f).toInt())
+        try {
+            block()
+        } finally {
+            canvas.restoreToCount(layer)
         }
     }
 
@@ -1246,7 +1270,9 @@ class WinterFrostView @JvmOverloads constructor(
         val mr = 22f * density
         canvas.drawCircle(mx, my, mr * 3.4f, moonAuraPaint)
         val moonLayer = canvas.saveLayer(mx - mr * 1.4f, my - mr * 1.4f, mx + mr * 1.4f, my + mr * 1.4f, null)
-        fillPaint.color = Color.argb(145, 232, 244, 252)
+        // Bright gibbous disc; drawn outside the ambient wash so only the moon
+        // stays vivid while the surrounding stars and mist are dimmed.
+        fillPaint.color = Color.argb(210, 236, 246, 253)
         canvas.drawCircle(mx, my, mr, fillPaint)
         canvas.drawCircle(mx + mr * 0.42f, my - mr * 0.18f, mr * 0.88f, moonCutoutPaint)
         canvas.restoreToCount(moonLayer)
