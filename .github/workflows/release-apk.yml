@@ -1,0 +1,140 @@
+name: release-apk
+
+# Builds a UNIVERSAL RELEASE APK (arm64-v8a + armeabi-v7a + x86_64 engine,
+# minification off so JNI symbol names are untouched) and publishes it as the
+# `ecalc-release-apk-vN` artifact, signed.
+#
+# Versioning: every signed release bumps the repo-root `release.version` by 1
+# (versionCode = N, versionName = 1.0.N) and commits the bump back to main.
+# `release.version` sits outside the `Main/**` trigger paths, so the bump
+# commit never re-triggers this workflow.
+#
+# Signing:
+#   - If the repo secrets RELEASE_KEYSTORE_BASE64 (+ optional RELEASE_KEYSTORE_-
+#     PASSWORD / RELEASE_KEY_ALIAS / RELEASE_KEY_PASSWORD) are set, the APK is
+#     signed with that keystore (the Play-Store-grade path).
+#   - Otherwise it falls back to the runner's standard debug keystore — the same
+#     one that signs the `debug-build` APKs, so this release installs directly
+#     over an existing debug install (same signature, data preserved).
+# NOTE: the fallback keystore is for sideloading/testing only, not store upload.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'Main/**'
+      - '.github/workflows/release-apk.yml'
+
+defaults:
+  run:
+    working-directory: Main
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      RELEASE_KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+      RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+      RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+      RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+
+      - name: Build libmathengine.so (arm64-v8a + armeabi-v7a + x86_64)
+        run: |
+          set -eu
+          NDK_DIR="$(ls -d "$ANDROID_HOME"/ndk/* 2>/dev/null | sort -V | tail -1 || true)"
+          if [ -z "$NDK_DIR" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.0.12077973" > /dev/null
+            NDK_DIR="$ANDROID_HOME/ndk/27.0.12077973"
+          fi
+          # Universal engine: the signed APK must actually contain the native
+          # engine for every ABI it declares, otherwise 32-bit / x86 devices
+          # (and emulator-based store QA) install it and crash on launch.
+          sh app/src/main/cpp/build_engine_abi.sh \
+            "$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin" \
+            arm64-v8a armeabi-v7a x86_64
+          ls -l app/src/main/jniLibs/*/libmathengine.so
+
+      - name: Compute release version (bump release.version by 1)
+        run: |
+          set -eu
+          # release.version lives at the REPO ROOT (outside Main/**) so pushing
+          # the bump commit never re-triggers this workflow.
+          VER=$(( "$(cat "$GITHUB_WORKSPACE/release.version" 2>/dev/null || echo 1)" + 1 ))
+          echo "VER=$VER" >> "$GITHUB_ENV"
+          echo "This release: versionCode=$VER, versionName=1.0.$VER"
+
+      - name: Build release APK
+        run: |
+          chmod +x gradlew
+          ok=0
+          for i in 1 2 3 4 5; do
+            if ./gradlew assembleRelease -PusePrebuiltMepSo -PmepAbis=arm64-v8a,armeabi-v7a,x86_64 -PmepVersionCode="$VER" -PmepVersionName="1.0.$VER" --console=plain; then ok=1; break; fi
+            echo "gradlew attempt $i failed — retrying in 90s"
+            sleep 90
+          done
+          [ "$ok" = 1 ]
+
+      - name: Sign release APK
+        run: |
+          set -eu
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          APK="$(find app/build/outputs/apk/release -name '*.apk' | head -1)"
+          echo "unsigned APK: $APK"
+
+          if [ -n "$RELEASE_KEYSTORE_B64" ]; then
+            echo "Signing with repo-secret keystore (RELEASE_KEYSTORE_BASE64)"
+            echo "$RELEASE_KEYSTORE_B64" | base64 -d > release.keystore
+            KS_ARGS=(--ks release.keystore --ks-key-alias "${RELEASE_KEY_ALIAS:-release}")
+            [ -n "$RELEASE_KEYSTORE_PASSWORD" ] || { echo "::error::RELEASE_KEYSTORE_PASSWORD secret missing"; exit 1; }
+            KS_ARGS+=(--ks-pass "pass:$RELEASE_KEYSTORE_PASSWORD")
+            if [ -n "$RELEASE_KEY_PASSWORD" ]; then
+              KS_ARGS+=(--key-pass "pass:$RELEASE_KEY_PASSWORD")
+            fi
+          else
+            echo "No RELEASE_KEYSTORE_BASE64 secret — signing with the runner's standard debug keystore"
+            echo "(same key as the debug-build APKs: installs over an existing debug install)"
+            KS_ARGS=(--ks "$HOME/.android/debug.keystore" --ks-key-alias androiddebugkey --ks-pass pass:android)
+          fi
+
+          "$BT/zipalign" -f 4 "$APK" app-release-aligned.apk
+          "$BT/apksigner" sign "${KS_ARGS[@]}" --out "ecalc-release-v$VER.apk" app-release-aligned.apk
+          "$BT/apksigner" verify --print-certs "ecalc-release-v$VER.apk"
+          rm -f release.keystore app-release-aligned.apk
+          ls -la "ecalc-release-v$VER.apk"
+          # Record the APK's versionCode/versionName straight from the artifact
+          "$BT/aapt" dump badging "ecalc-release-v$VER.apk" | grep -E "^package:" || true
+
+      - name: Commit version bump (release.version + 1)
+        run: |
+          set -eu
+          cd "$GITHUB_WORKSPACE"
+          git config user.name  "mep-calc-release-bot"
+          git config user.email "actions@users.noreply.github.com"
+          printf '%s\n' "$VER" > release.version
+          git add release.version
+          git commit -m "[MEP Calc] release: bump release.version -> $VER (signed release v$VER built)"
+          if git push origin HEAD:main; then
+            echo "bump pushed: release.version = $VER"
+          else
+            echo "::warning::bump push failed (concurrent release?) — artifact still published"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ecalc-release-apk-v${{ env.VER }}
+          path: Main/ecalc-release-v*.apk
+          if-no-files-found: error
