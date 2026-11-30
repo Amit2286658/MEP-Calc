@@ -692,7 +692,7 @@ class MainActivity : AppCompatActivity() {
                         val activeTab = tabs.getOrNull(selectedTabIndex)
                         if (activeTab != null && activeTab.width > 0) {
                             val insetPx = 5f * resources.displayMetrics.density
-                            val accentInt = Color.parseColor(if (isDarkMode) "#26B8C4" else "#E0867A")
+                            val accentInt = currentThemePalette().accent
                             binding.tabWaterDrop.playSettleSpring(
                                 activeTab.left + insetPx,
                                 activeTab.right - insetPx,
@@ -760,8 +760,9 @@ class MainActivity : AppCompatActivity() {
         binding.slidingTabIndicator.visibility = View.INVISIBLE
         lastSlidingIndicatorX = interpLeft
 
-        val accentInt = Color.parseColor(if (isDarkMode) "#26B8C4" else "#E0867A")
-        val inactiveInt = Color.parseColor(if (isDarkMode) "#D6E2EC" else "#33424E")
+        val pal = currentThemePalette()
+        val accentInt = pal.accent
+        val inactiveInt = pal.inactiveTabIcon
         binding.tabWaterDrop.updateSwipeBar(startLeft, startRight, endLeft, endRight, offset, accentInt, travelBackward)
 
         if (offset > 0.01f && offset < 0.99f && idx != (idx + 1).coerceAtMost(tabs.lastIndex)) {
@@ -999,7 +1000,7 @@ class MainActivity : AppCompatActivity() {
         }
         val density = resources.displayMetrics.density
         val dark = isDarkMode
-        val accent = Color.parseColor(if (dark) "#26B8C4" else "#E0867A")
+        val accent = currentThemePalette(dark).accent
         val pillBg = Color.parseColor(if (dark) "#E6222C34" else "#F0FFFFFF")
         val pill = TextView(this).apply {
             text = "Copied"

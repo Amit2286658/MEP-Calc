@@ -1219,7 +1219,7 @@ class CurrencyFragment : Fragment() {
         val density = resources.displayMetrics.density
         val primaryText = Color.parseColor(if (dark) "#E6EBF0" else "#333333")
         val secondaryText = Color.parseColor(if (dark) "#8B95A0" else "#666666")
-        val accentColor = Color.parseColor(if (dark) "#13959B" else "#E58A7B")
+        val accentColor = (activity as? MainActivity)?.currentThemePalette(dark)?.accent ?: Color.parseColor(if (dark) "#13959B" else "#E58A7B")
         val cardBg = Color.parseColor(if (dark) "#2A2E32" else "#EAEAEA")
         val cardStroke = Color.parseColor(if (dark) "#34393F" else "#DCDCDC")
         val pillBg = Color.parseColor(if (dark) "#181A1C" else "#EFEFEF")

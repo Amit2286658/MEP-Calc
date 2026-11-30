@@ -55,34 +55,197 @@ import com.amitutilitysoft.mepcalc.databinding.ActivityMainBinding
 import kotlin.math.hypot
 
 
-internal fun MainActivity.applyThemeColors(dark: Boolean) {
-    val displayBg   = if (dark) "#1A2026" else "#F2F6FA"
-    val sheetBg     = if (dark) "#212830" else "#EBF1F6"
-    val pillBg      = if (dark) "#151B20" else "#E4ECF3"
-    val primaryText = if (dark) "#EAF2F8" else "#26323C"
-    val secondaryText = if (dark) "#899AA8" else "#6E7F8E"
-    val accentColor = if (dark) "#26B8C4" else "#E0867A"
 
-    window.statusBarColor = Color.parseColor(displayBg)
-    window.navigationBarColor = Color.parseColor(sheetBg)
+/**
+ * Complete color scheme tailored to each Light / Dark background atmosphere so
+ * display surfaces, frosted keypad glass, neumorphic keys, tabs, and accents
+ * harmonize with the active ambient effect.
+ */
+data class AtmospherePalette(
+    val id: String,
+    val displayBg: Int,
+    val sheetBg: Int,
+    val pillBg: Int,
+    val primaryText: Int,
+    val secondaryText: Int,
+    val accent: Int,
+    val studioStroke: Int,
+    val inactiveTabIcon: Int,
+    val keySurface: Int,
+    val keySurfacePressed: Int,
+    val keySurfaceDisabled: Int,
+    val keyLightShadow: Int,
+    val keyDarkShadow: Int,
+    val equalsBg: Int,
+    val equalsPressed: Int,
+    val equalsLightShadow: Int,
+    val equalsDarkShadow: Int,
+    val operatorText: Int,
+    val utilityText: Int,
+    val digitText: Int,
+    val disabledText: Int
+) {
+    companion object {
+        private fun c(hex: String): Int = Color.parseColor(hex)
+
+        // --- Light atmospheres ---
+        val LIGHT_WINDY_LEAVES = AtmospherePalette(
+            id = "l_windy",
+            displayBg = c("#F2F6FA"), sheetBg = c("#EBF1F6"), pillBg = c("#E4ECF3"),
+            primaryText = c("#26323C"), secondaryText = c("#6E7F8E"),
+            accent = c("#E0867A"), studioStroke = c("#F2C5BC"), inactiveTabIcon = c("#33424E"),
+            keySurface = c("#ECF2F7"), keySurfacePressed = c("#EAEAEA"), keySurfaceDisabled = c("#E6E6E6"),
+            keyLightShadow = c("#FFFFFF"), keyDarkShadow = c("#C7D4DF"),
+            equalsBg = c("#E58A7B"), equalsPressed = c("#DF7968"),
+            equalsLightShadow = c("#F8ACA0"), equalsDarkShadow = c("#C97567"),
+            operatorText = c("#E58A7B"), utilityText = c("#6A7078"),
+            digitText = c("#333333"), disabledText = c("#9E9E9E")
+        )
+
+        val LIGHT_SUNNY_FLARES = AtmospherePalette(
+            id = "l_sunny",
+            displayBg = c("#FAF6EE"), sheetBg = c("#F4EDE0"), pillBg = c("#EDE4D3"),
+            primaryText = c("#362B1E"), secondaryText = c("#7E6E5A"),
+            accent = c("#D9842B"), studioStroke = c("#F0D1A8"), inactiveTabIcon = c("#4A3B2A"),
+            keySurface = c("#F6F0E4"), keySurfacePressed = c("#EFE7D8"), keySurfaceDisabled = c("#EAE3D6"),
+            keyLightShadow = c("#FFFFFF"), keyDarkShadow = c("#D8CBB8"),
+            equalsBg = c("#DE8A2E"), equalsPressed = c("#C97820"),
+            equalsLightShadow = c("#F7B96E"), equalsDarkShadow = c("#B86D1A"),
+            operatorText = c("#D47B1E"), utilityText = c("#7A6B58"),
+            digitText = c("#382C1E"), disabledText = c("#A89E90")
+        )
+
+        val LIGHT_CLOUDY = AtmospherePalette(
+            id = "l_cloudy",
+            displayBg = c("#EEF4FA"), sheetBg = c("#E4EEF7"), pillBg = c("#DCE7F2"),
+            primaryText = c("#1F3040"), secondaryText = c("#5E758A"),
+            accent = c("#3E82B8"), studioStroke = c("#B8D4EC"), inactiveTabIcon = c("#2C4256"),
+            keySurface = c("#E8F0F8"), keySurfacePressed = c("#DFEAEF"), keySurfaceDisabled = c("#DCE4EC"),
+            keyLightShadow = c("#FFFFFF"), keyDarkShadow = c("#BFCFE0"),
+            equalsBg = c("#468CC4"), equalsPressed = c("#3476AB"),
+            equalsLightShadow = c("#7EB8E6"), equalsDarkShadow = c("#2E6999"),
+            operatorText = c("#3A7EB5"), utilityText = c("#5D7387"),
+            digitText = c("#223445"), disabledText = c("#93A4B3")
+        )
+
+        val LIGHT_METABALLS = AtmospherePalette(
+            id = "l_meta",
+            displayBg = c("#F5F1FA"), sheetBg = c("#ECE6F5"), pillBg = c("#E4DCF0"),
+            primaryText = c("#2D233D"), secondaryText = c("#74678A"),
+            accent = c("#8B5CF6"), studioStroke = c("#D4C2FA"), inactiveTabIcon = c("#3E3252"),
+            keySurface = c("#EFEAF7"), keySurfacePressed = c("#E7E0F2"), keySurfaceDisabled = c("#E3DDEA"),
+            keyLightShadow = c("#FFFFFF"), keyDarkShadow = c("#CBC0DE"),
+            equalsBg = c("#8B5CF6"), equalsPressed = c("#7645E6"),
+            equalsLightShadow = c("#B799FF"), equalsDarkShadow = c("#6438C9"),
+            operatorText = c("#7E52EB"), utilityText = c("#6F6384"),
+            digitText = c("#2E243E"), disabledText = c("#9D93AD")
+        )
+
+        // --- Dark atmospheres ---
+        val DARK_WINTER_SNOW = AtmospherePalette(
+            id = "d_snow",
+            displayBg = c("#1A2026"), sheetBg = c("#212830"), pillBg = c("#151B20"),
+            primaryText = c("#EAF2F8"), secondaryText = c("#899AA8"),
+            accent = c("#26B8C4"), studioStroke = c("#26464A"), inactiveTabIcon = c("#D6E2EC"),
+            keySurface = c("#232B33"), keySurfacePressed = c("#22262A"), keySurfaceDisabled = c("#202326"),
+            keyLightShadow = c("#2E3842"), keyDarkShadow = c("#14191F"),
+            equalsBg = c("#1D9BA6"), equalsPressed = c("#0F7E83"),
+            equalsLightShadow = c("#22AAB0"), equalsDarkShadow = c("#14191F"),
+            operatorText = c("#35C7D2"), utilityText = c("#8FA0AD"),
+            digitText = c("#D8DEE4"), disabledText = c("#5C636A")
+        )
+
+        val DARK_RAINING_NIGHT = AtmospherePalette(
+            id = "d_rain",
+            displayBg = c("#141A24"), sheetBg = c("#1B2331"), pillBg = c("#101620"),
+            primaryText = c("#E5EEF9"), secondaryText = c("#7F93AD"),
+            accent = c("#4E9AF1"), studioStroke = c("#263F61"), inactiveTabIcon = c("#D1DFEF"),
+            keySurface = c("#1E2736"), keySurfacePressed = c("#19212E"), keySurfaceDisabled = c("#181F29"),
+            keyLightShadow = c("#293548"), keyDarkShadow = c("#0E131C"),
+            equalsBg = c("#3B82DB"), equalsPressed = c("#2C6BB8"),
+            equalsLightShadow = c("#5A9CEB"), equalsDarkShadow = c("#0E131C"),
+            operatorText = c("#63A8F7"), utilityText = c("#8498B2"),
+            digitText = c("#D7E2F0"), disabledText = c("#546275")
+        )
+
+        val DARK_MOON_NIGHT = AtmospherePalette(
+            id = "d_moon",
+            displayBg = c("#181726"), sheetBg = c("#201F33"), pillBg = c("#12111F"),
+            primaryText = c("#EEEAF8"), secondaryText = c("#948FB0"),
+            accent = c("#A78BFA"), studioStroke = c("#3D3466"), inactiveTabIcon = c("#DDD7F0"),
+            keySurface = c("#242338"), keySurfacePressed = c("#1E1D30"), keySurfaceDisabled = c("#1C1B2B"),
+            keyLightShadow = c("#31304B"), keyDarkShadow = c("#100F1B"),
+            equalsBg = c("#8B6CE8"), equalsPressed = c("#7353D1"),
+            equalsLightShadow = c("#A78BFA"), equalsDarkShadow = c("#100F1B"),
+            operatorText = c("#B79EFF"), utilityText = c("#9A95B5"),
+            digitText = c("#E2DDF0"), disabledText = c("#625E78")
+        )
+
+        val DARK_METABALLS = AtmospherePalette(
+            id = "d_meta",
+            displayBg = c("#131F1D"), sheetBg = c("#1A2926"), pillBg = c("#0F1917"),
+            primaryText = c("#E6F5F0"), secondaryText = c("#7E9E95"),
+            accent = c("#2DD4A0"), studioStroke = c("#1E4D3F"), inactiveTabIcon = c("#D0EAE2"),
+            keySurface = c("#1D2E2A"), keySurfacePressed = c("#182623"), keySurfaceDisabled = c("#172320"),
+            keyLightShadow = c("#273D38"), keyDarkShadow = c("#0B1412"),
+            equalsBg = c("#1EA87E"), equalsPressed = c("#158764"),
+            equalsLightShadow = c("#34C79A"), equalsDarkShadow = c("#0B1412"),
+            operatorText = c("#3CE0AD"), utilityText = c("#85A69D"),
+            digitText = c("#D7EAE4"), disabledText = c("#536B64")
+        )
+
+        fun forLight(mode: LightAtmosphere): AtmospherePalette = when (mode) {
+            LightAtmosphere.WINDY_LEAVES -> LIGHT_WINDY_LEAVES
+            LightAtmosphere.SUNNY_FLARES -> LIGHT_SUNNY_FLARES
+            LightAtmosphere.CLOUDY -> LIGHT_CLOUDY
+            LightAtmosphere.METABALLS -> LIGHT_METABALLS
+        }
+
+        fun forDark(mode: DarkAtmosphere): AtmospherePalette = when (mode) {
+            DarkAtmosphere.WINTER_SNOW -> DARK_WINTER_SNOW
+            DarkAtmosphere.RAINING_NIGHT -> DARK_RAINING_NIGHT
+            DarkAtmosphere.MOON_NIGHT -> DARK_MOON_NIGHT
+            DarkAtmosphere.METABALLS -> DARK_METABALLS
+        }
+    }
+}
+
+internal fun MainActivity.currentThemePalette(dark: Boolean = isDarkMode): AtmospherePalette {
+    val enabled = prefs.getBoolean("atmosphere_enabled", true)
+    if (!enabled) {
+        return if (dark) AtmospherePalette.DARK_WINTER_SNOW else AtmospherePalette.LIGHT_WINDY_LEAVES
+    }
+    return if (dark) {
+        val darkAtmo = DarkAtmosphere.fromKey(prefs.getString("atmosphere_dark", DarkAtmosphere.WINTER_SNOW.key))
+        AtmospherePalette.forDark(darkAtmo)
+    } else {
+        val lightAtmo = LightAtmosphere.fromKey(prefs.getString("atmosphere_light", LightAtmosphere.WINDY_LEAVES.key))
+        AtmospherePalette.forLight(lightAtmo)
+    }
+}
+
+internal fun MainActivity.applyThemeColors(dark: Boolean) {
+    val atmosphereEnabled = prefs.getBoolean("atmosphere_enabled", true)
+    val lightAtmo = LightAtmosphere.fromKey(prefs.getString("atmosphere_light", LightAtmosphere.WINDY_LEAVES.key))
+    val darkAtmo = DarkAtmosphere.fromKey(prefs.getString("atmosphere_dark", DarkAtmosphere.WINTER_SNOW.key))
+    val pal = currentThemePalette(dark)
+
+    window.statusBarColor = pal.displayBg
+    window.navigationBarColor = pal.sheetBg
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         // Prevent Android from drawing a translucent grey/white contrast scrim
         // over our themed surface in 3-button navigation mode.
         window.isNavigationBarContrastEnforced = false
     }
-    window.setBackgroundDrawable(ColorDrawable(Color.parseColor(displayBg)))
+    window.setBackgroundDrawable(ColorDrawable(pal.displayBg))
     WindowCompat.getInsetsController(window, window.decorView).apply {
         isAppearanceLightStatusBars = !dark
         isAppearanceLightNavigationBars = !dark
     }
 
-    val atmosphereEnabled = prefs.getBoolean("atmosphere_enabled", true)
-    val lightAtmo = LightAtmosphere.fromKey(prefs.getString("atmosphere_light", LightAtmosphere.WINDY_LEAVES.key))
-    val darkAtmo = DarkAtmosphere.fromKey(prefs.getString("atmosphere_dark", DarkAtmosphere.WINTER_SNOW.key))
-
-    binding.rootFrame.setBackgroundColor(Color.parseColor(displayBg))
+    binding.rootFrame.setBackgroundColor(pal.displayBg)
     binding.calculatorContainer.setBackgroundColor(
-        if (atmosphereEnabled) Color.TRANSPARENT else Color.parseColor(displayBg)
+        if (atmosphereEnabled) Color.TRANSPARENT else pal.displayBg
     )
     binding.winterFrostView.attachFrostBackdrop(binding.keypadFrostBackdrop, binding.keypadSheet)
     binding.winterFrostView.configure(
@@ -90,22 +253,23 @@ internal fun MainActivity.applyThemeColors(dark: Boolean) {
         enabled = atmosphereEnabled,
         light = lightAtmo,
         darkStyle = darkAtmo,
-        accent = Color.parseColor(accentColor)
+        accent = pal.accent,
+        baseBg = pal.displayBg
     )
     binding.displaySection.background = DisplayAmbientWashDrawable(
-        accentColor = Color.parseColor(accentColor),
+        accentColor = pal.accent,
         isDark = dark
     )
 
     binding.themeTogglePill.background = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
         cornerRadius = 24f * resources.displayMetrics.density
-        setColor(Color.parseColor(pillBg))
+        setColor(pal.pillBg)
     }
 
     binding.btnAboutInfo.background = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
-        setColor(Color.parseColor(pillBg))
+        setColor(pal.pillBg)
     }
     binding.ivAboutInfo.setColorFilter(Color.parseColor(if (dark) "#CCCCCC" else "#444444"))
 
@@ -113,33 +277,34 @@ internal fun MainActivity.applyThemeColors(dark: Boolean) {
     binding.ivMoon.setColorFilter(Color.parseColor(if (dark) "#FFFFFF" else "#A0A0A0"))
 
     val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf(-android.R.attr.state_checked))
-    CompoundButtonCompat.setButtonTintList(binding.cbMrToggle, ColorStateList(states, intArrayOf(Color.parseColor(accentColor), Color.parseColor(secondaryText))))
+    CompoundButtonCompat.setButtonTintList(binding.cbMrToggle, ColorStateList(states, intArrayOf(pal.accent, pal.secondaryText)))
 
-    binding.tvMrHeaderLabel.setTextColor(Color.parseColor(if (dark) "#D8DEE4" else "#444444"))
+    binding.tvMrHeaderLabel.setTextColor(pal.primaryText)
     val pillStroke = Color.parseColor(if (dark) "#2E3338" else "#DCDCDC")
     val pillRadius = 14f * resources.displayMetrics.density
     val strokePx = (1f * resources.displayMetrics.density).toInt().coerceAtLeast(1)
-    binding.tvAngleMode.setTextColor(Color.parseColor(if (dark) "#C8D0D8" else "#555555"))
+    binding.tvAngleMode.setTextColor(pal.secondaryText)
     binding.tvAngleMode.background = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
         cornerRadius = pillRadius
-        setColor(Color.parseColor(pillBg))
+        setColor(pal.pillBg)
         setStroke(strokePx, pillStroke)
     }
-    binding.tvStudioHint.setTextColor(Color.parseColor(accentColor))
+    binding.tvStudioHint.setTextColor(pal.accent)
     binding.tvStudioHint.background = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
         cornerRadius = pillRadius
-        setColor(Color.parseColor(pillBg))
-        setStroke(strokePx, Color.parseColor(if (dark) "#26464A" else "#F2C5BC"))
+        setColor(pal.pillBg)
+        setStroke(strokePx, pal.studioStroke)
     }
-    binding.tvPrimaryDisplay.setTextColor(Color.parseColor(primaryText))
-    binding.tvPrimaryDisplay.setCursorColor(Color.parseColor(accentColor))
-    binding.tvPrimaryDisplay.setSyntaxTheme(Color.parseColor(accentColor), dark)
-    binding.tvSecondaryDisplay.setTextColor(Color.parseColor(secondaryText))
-    binding.tvMrClusterTitle.setTextColor(Color.parseColor(secondaryText))
-    binding.tvMrValue.setTextColor(Color.parseColor(secondaryText))
+    binding.tvPrimaryDisplay.setTextColor(pal.primaryText)
+    binding.tvPrimaryDisplay.setCursorColor(pal.accent)
+    binding.tvPrimaryDisplay.setSyntaxTheme(pal.accent, dark)
+    binding.tvSecondaryDisplay.setTextColor(pal.secondaryText)
+    binding.tvMrClusterTitle.setTextColor(pal.secondaryText)
+    binding.tvMrValue.setTextColor(pal.secondaryText)
     binding.btnMrClear.isDarkThemeMode = dark
+    binding.btnMrClear.themePalette = pal
 
     // Two-pane shells put the keypad on the right, so the rounded edge moves to
     // its left side (phone portrait keeps the bottom-sheet look).
@@ -153,7 +318,7 @@ internal fun MainActivity.applyThemeColors(dark: Boolean) {
         } else {
             floatArrayOf(topRadius, topRadius, topRadius, topRadius, 0f, 0f, 0f, 0f)
         }
-        val baseSheet = Color.parseColor(sheetBg)
+        val baseSheet = pal.sheetBg
         if (atmosphereEnabled) {
             setColor(Color.argb(
                 if (dark) 136 else 134,
@@ -192,10 +357,9 @@ internal fun MainActivity.updateTabIndicators(
     // like a tap. Defer the final resting state until the pager goes IDLE.
     if (!animate && tabChangeFromUserSwipe) return
 
-    val accentColor = if (isDarkMode) "#26B8C4" else "#E0867A"
-    val inactiveIconColor = if (isDarkMode) "#D6E2EC" else "#33424E"
-    val accentInt = Color.parseColor(accentColor)
-    val inactiveInt = Color.parseColor(inactiveIconColor)
+    val pal = currentThemePalette(isDarkMode)
+    val accentInt = pal.accent
+    val inactiveInt = pal.inactiveTabIcon
     val tabs = listOf(
         binding.tabHistory, binding.tabBasic, binding.tabExtended,
         binding.tabTrig, binding.tabFx, binding.tabCurrency, binding.tabCatalog
@@ -464,7 +628,7 @@ internal fun MainActivity.toggleThemeWithCircularReveal() {
     isDarkMode = !isDarkMode; persistTheme(); applyThemeColors(isDarkMode); applyThemeIconScales(isDarkMode, true)
 
     val atmosphereOn = prefs.getBoolean("atmosphere_enabled", true)
-    val newDisplayBg = Color.parseColor(if (isDarkMode) "#1A2026" else "#F2F6FA")
+    val newDisplayBg = currentThemePalette(isDarkMode).displayBg
     if (activeContainer === binding.calculatorContainer && atmosphereOn) {
         // Keep activeContainer opaque for the 380ms circular reveal, then restore transparency
         // and smoothly fade the new theme's live atmosphere in once the old snapshot is gone.
@@ -594,7 +758,7 @@ fun MainActivity.showButtonPopup(anchor: View, text: String) {
     val root = binding.rootFrame; val density = resources.displayMetrics.density
     val popupBg = if (isDarkMode) "#222528" else "#FFFFFF"
     val popupText = if (isDarkMode) "#E6EBF0" else "#2A2A2A"
-    val strokeCol = if (isDarkMode) "#13959B" else "#E58A7B"
+    val strokeCol = currentThemePalette(isDarkMode).accent
     val formattedText = SpannableString(text).apply {
         val dashIdx = text.indexOf(" — ")
         if (dashIdx > 0) {
@@ -607,7 +771,7 @@ fun MainActivity.showButtonPopup(anchor: View, text: String) {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = 12f * density
             setColor(Color.parseColor(popupBg))
-            setStroke((1.2f * density).toInt().coerceAtLeast(1), Color.parseColor(strokeCol))
+            setStroke((1.2f * density).toInt().coerceAtLeast(1), strokeCol)
         }
         elevation = 12f * density
         setPadding((14 * density).toInt(), (9 * density).toInt(), (14 * density).toInt(), (9 * density).toInt())

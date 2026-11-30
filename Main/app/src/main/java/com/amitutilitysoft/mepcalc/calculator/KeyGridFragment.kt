@@ -139,6 +139,7 @@ class KeyGridFragment : Fragment() {
             val keyView = NeumorphicKeyView(requireContext()).apply {
                 text = spec.label; contentDescription = spec.label
                 keyRole = spec.role; isDarkThemeMode = activity.isDarkMode
+                themePalette = activity.currentThemePalette(activity.isDarkMode)
                 cornerRadiusDp = 8f
                 setOnClickListener {
                     activity.onKeyClicked(spec.label)
@@ -163,7 +164,11 @@ class KeyGridFragment : Fragment() {
     }
 
     fun applyTheme(dark: Boolean) {
-        keyViews.forEach { it.isDarkThemeMode = dark }
+        val pal = (activity as? MainActivity)?.currentThemePalette(dark)
+        keyViews.forEach {
+            it.isDarkThemeMode = dark
+            it.themePalette = pal
+        }
     }
 
     fun wobbleRound(cx: Float, cy: Float, maxRadius: Float, revealDurationMs: Long) {

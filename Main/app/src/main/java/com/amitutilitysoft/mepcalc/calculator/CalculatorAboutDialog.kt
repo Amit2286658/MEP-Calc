@@ -85,7 +85,7 @@ fun MainActivity.showAboutInfoWindow() {
     val strokeColor = Color.parseColor(if (dark) "#444444" else "#D5D5D5")
     val primaryText = Color.parseColor(if (dark) "#E8E8E8" else "#2A2A2A")
     val secondaryText = Color.parseColor(if (dark) "#9E9E9E" else "#606060")
-    val accentColor = Color.parseColor(if (dark) "#13959B" else "#E58A7B")
+    var accentColor = currentThemePalette(dark).accent
     val scrimColor = Color.parseColor(if (dark) "#96141414" else "#88E6E6E6")
 
     val useLiveBlur = Frost.isLiveBlurSupported()
@@ -301,6 +301,7 @@ fun MainActivity.showAboutInfoWindow() {
     }
 
     fun refreshAtmoControls() {
+        accentColor = currentThemePalette(dark).accent
         btnAtmoToggle.text = if (atmoEnabled) "ON" else "OFF"
         btnAtmoToggle.setTextColor(if (atmoEnabled) Color.WHITE else secondaryText)
         btnAtmoToggle.background = GradientDrawable().apply {

@@ -1,12 +1,12 @@
 package com.amitutilitysoft.mepcalc
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
@@ -19,8 +19,11 @@ import android.util.AttributeSet
 import android.view.View
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.random.Random
 
 /**
@@ -112,22 +115,30 @@ class WinterFrostView @JvmOverloads constructor(
         val phase: Float
     )
 
-    /** One soft circular puff inside a cloud, measured in cloud-width units. */
-    private data class CloudPuff(
-        val dx: Float,
-        val dy: Float,
-        val radius: Float,
-        val top: Boolean
+    /** One circular dome lobe in a flat-bottomed unit vector cloud silhouette. */
+    private data class CloudLobe(
+        val cx: Float,
+        val cy: Float,
+        val r: Float
     )
 
-    /** A drifting cluster of puffs forming a fluffy cloud. */
+    /** Pre-built normalized vector cloud paths (width ≈ 1.0, flat bottom on y = 0). */
+    private data class CloudShape(
+        val body: Path,
+        val crest: Path
+    )
+
+    /** A drifting layered vector cloud with gentle vertical buoyancy. */
     private data class Cloud(
         var xFrac: Float,
         val yFrac: Float,
         val widthFrac: Float,
         val speed: Float,
-        val alpha: Float,
-        val puffs: List<CloudPuff>
+        val bobAmpDp: Float,
+        val bobFreq: Float,
+        val phase: Float,
+        val archetype: Int,
+        val depth: Int // 0 = far, 1 = mid, 2 = near
     )
 
     private val snowParticles: List<Particle> = List(26) { i ->
@@ -242,51 +253,126 @@ class WinterFrostView @JvmOverloads constructor(
     private val metaCentersUniform = FloatArray(16)
     private val metaRadiiUniform = FloatArray(8)
 
-    // Drifting soft clouds for the light-theme "Cloudy" atmosphere
-    private val clouds: List<Cloud> = listOf(
-        buildCloud(41001, xFrac = -0.10f, yFrac = 0.11f, widthFrac = 0.52f, speed = 0.010f, alpha = 0.72f),
-        buildCloud(41002, xFrac = 0.46f, yFrac = 0.075f, widthFrac = 0.40f, speed = 0.007f, alpha = 0.58f),
-        buildCloud(41003, xFrac = 0.84f, yFrac = 0.17f, widthFrac = 0.60f, speed = 0.013f, alpha = 0.66f),
-        buildCloud(41004, xFrac = 0.22f, yFrac = 0.27f, widthFrac = 0.46f, speed = 0.009f, alpha = 0.50f),
-        buildCloud(41005, xFrac = 0.68f, yFrac = 0.31f, widthFrac = 0.38f, speed = 0.006f, alpha = 0.44f),
-        buildCloud(41006, xFrac = -0.34f, yFrac = 0.33f, widthFrac = 0.44f, speed = 0.012f, alpha = 0.46f)
-    )
-    private var cloudBodyPuffBmp: Bitmap? = null
-    private var cloudTopPuffBmp: Bitmap? = null
-    private val cloudPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val cloudDst = RectF()
-
-    private fun buildCloud(
-        seed: Int,
-        xFrac: Float,
-        yFrac: Float,
-        widthFrac: Float,
-        speed: Float,
-        alpha: Float
-    ): Cloud {
-        val r = Random(seed)
-        val puffs = ArrayList<CloudPuff>(9)
-        val count = 5 + r.nextInt(3) // 5..7 body puffs
-        for (i in 0 until count) {
-            val t = i / (count - 1).toFloat()
-            val dx = (t - 0.5f) * 0.78f
-            val arch = sin(t * PI).toFloat()
-            val radius = 0.17f + arch * 0.09f + r.nextFloat() * 0.045f
-            val dy = -arch * 0.11f + (r.nextFloat() - 0.5f) * 0.045f
-            puffs.add(CloudPuff(dx, dy, radius, top = arch > 0.55f && i % 2 == 0))
-        }
-        // Two soft highlight tufts crowning the cloud
-        for (i in 0 until 2) {
-            puffs.add(
-                CloudPuff(
-                    dx = (r.nextFloat() - 0.5f) * 0.42f,
-                    dy = -0.16f - r.nextFloat() * 0.05f,
-                    radius = 0.13f + r.nextFloat() * 0.05f,
-                    top = true
-                )
+    // Four crisp flat-bottomed vector cloud silhouettes built once in unit space
+    private val cloudShapes: List<CloudShape> = listOf(
+        // 0: Classic cumulus (tall center-left dome + right shoulder)
+        buildVectorCloudShape(
+            listOf(
+                CloudLobe(-0.34f, -0.145f, 0.145f),
+                CloudLobe(-0.11f, -0.235f, 0.215f),
+                CloudLobe(0.15f, -0.195f, 0.175f),
+                CloudLobe(0.35f, -0.125f, 0.125f)
             )
+        ),
+        // 1: Wide stratocumulus (gentle rolling silhouette)
+        buildVectorCloudShape(
+            listOf(
+                CloudLobe(-0.38f, -0.115f, 0.115f),
+                CloudLobe(-0.17f, -0.175f, 0.165f),
+                CloudLobe(0.06f, -0.195f, 0.180f),
+                CloudLobe(0.25f, -0.150f, 0.140f),
+                CloudLobe(0.40f, -0.105f, 0.105f)
+            )
+        ),
+        // 2: Compact puff (balanced 3-lobe weather-icon silhouette)
+        buildVectorCloudShape(
+            listOf(
+                CloudLobe(-0.27f, -0.150f, 0.150f),
+                CloudLobe(-0.02f, -0.240f, 0.215f),
+                CloudLobe(0.25f, -0.145f, 0.145f)
+            )
+        ),
+        // 3: Billowing right-peak cumulus (mirrored asymmetry)
+        buildVectorCloudShape(
+            listOf(
+                CloudLobe(-0.35f, -0.125f, 0.125f),
+                CloudLobe(-0.14f, -0.195f, 0.175f),
+                CloudLobe(0.11f, -0.240f, 0.215f),
+                CloudLobe(0.34f, -0.140f, 0.140f)
+            )
+        )
+    )
+
+    // Drifting parallax vector clouds (ordered far -> mid -> near) for the light-theme "Cloudy" atmosphere
+    private val clouds: List<Cloud> = listOf(
+        // Far / high layer
+        Cloud(xFrac = 0.16f, yFrac = 0.095f, widthFrac = 0.33f, speed = 0.0055f, bobAmpDp = 2.0f, bobFreq = 0.42f, phase = 0.4f, archetype = 1, depth = 0),
+        Cloud(xFrac = 0.78f, yFrac = 0.135f, widthFrac = 0.29f, speed = 0.0070f, bobAmpDp = 2.4f, bobFreq = 0.48f, phase = 2.1f, archetype = 2, depth = 0),
+        // Mid layer
+        Cloud(xFrac = 0.74f, yFrac = 0.285f, widthFrac = 0.42f, speed = 0.0105f, bobAmpDp = 3.2f, bobFreq = 0.52f, phase = 1.2f, archetype = 3, depth = 1),
+        Cloud(xFrac = 0.18f, yFrac = 0.355f, widthFrac = 0.40f, speed = 0.0120f, bobAmpDp = 3.0f, bobFreq = 0.46f, phase = 3.7f, archetype = 0, depth = 1),
+        Cloud(xFrac = 0.66f, yFrac = 0.560f, widthFrac = 0.44f, speed = 0.0110f, bobAmpDp = 3.4f, bobFreq = 0.50f, phase = 5.0f, archetype = 1, depth = 1),
+        // Near / foreground layer (upper sky + lower frosted-keypad backdrop)
+        Cloud(xFrac = 0.26f, yFrac = 0.205f, widthFrac = 0.46f, speed = 0.0165f, bobAmpDp = 4.0f, bobFreq = 0.58f, phase = 2.8f, archetype = 2, depth = 2),
+        Cloud(xFrac = 0.24f, yFrac = 0.740f, widthFrac = 0.50f, speed = 0.0185f, bobAmpDp = 4.2f, bobFreq = 0.54f, phase = 4.5f, archetype = 0, depth = 2)
+    )
+    private val cloudMatrix = Matrix()
+    private val cloudDrawPath = Path()
+    private val cloudCrestPath = Path()
+    private val cloudBandRect = RectF()
+
+    /**
+     * Traces a single seamless closed vector silhouette (flat horizontal base + tangent end caps
+     * + circular dome arcs meeting at exact analytical cusps) plus an inset sunlit crest highlight.
+     */
+    private fun buildVectorCloudShape(lobes: List<CloudLobe>): CloudShape {
+        val n = lobes.size
+        val ix = FloatArray(n - 1)
+        val iy = FloatArray(n - 1)
+        for (i in 0 until n - 1) {
+            val a = lobes[i]
+            val b = lobes[i + 1]
+            val dx = b.cx - a.cx
+            val dy = b.cy - a.cy
+            val d = hypot(dx, dy)
+            if (d < 1e-5f || d >= a.r + b.r || d <= abs(a.r - b.r)) {
+                ix[i] = (a.cx + b.cx) * 0.5f
+                iy[i] = minOf(a.cy, b.cy)
+            } else {
+                val dist = (a.r * a.r - b.r * b.r + d * d) / (2f * d)
+                val h = sqrt(maxOf(0f, a.r * a.r - dist * dist))
+                val xm = a.cx + dist * dx / d
+                val ym = a.cy + dist * dy / d
+                val rx = -dy * (h / d)
+                val ry = dx * (h / d)
+                // Upper intersection in screen coordinates has the smaller y value
+                if (ym + ry < ym - ry) {
+                    ix[i] = xm + rx
+                    iy[i] = ym + ry
+                } else {
+                    ix[i] = xm - rx
+                    iy[i] = ym - ry
+                }
+            }
         }
-        return Cloud(xFrac, yFrac, widthFrac, speed, alpha, puffs)
+
+        val body = Path()
+        val crest = Path()
+        val radToDeg = (180.0 / PI).toFloat()
+
+        // Flat horizontal bottom baseline from right cap tangent to left cap tangent
+        body.moveTo(lobes.last().cx, 0f)
+        body.lineTo(lobes.first().cx, 0f)
+
+        for (i in 0 until n) {
+            val c = lobes[i]
+            val startDeg = if (i == 0) 90f else atan2(iy[i - 1] - c.cy, ix[i - 1] - c.cx) * radToDeg
+            val endDeg = if (i == n - 1) 90f else atan2(iy[i] - c.cy, ix[i] - c.cx) * radToDeg
+            var sweepDeg = (endDeg - startDeg) % 360f
+            if (sweepDeg <= 0f) sweepDeg += 360f
+
+            body.arcTo(c.cx - c.r, c.cy - c.r, c.cx + c.r, c.cy + c.r, startDeg, sweepDeg, false)
+
+            // Crisp sunlit highlight arc hugging the upper-left rim of prominent domes
+            if (i in 1 until n - 1 && c.r >= 0.16f && sweepDeg > 55f) {
+                val hr = c.r * 0.80f
+                val hStart = startDeg + sweepDeg * 0.16f
+                val hSweep = sweepDeg * 0.48f
+                crest.addArc(c.cx - hr, c.cy - hr, c.cx + hr, c.cy + hr, hStart, hSweep)
+            }
+        }
+        body.close()
+        return CloudShape(body, crest)
     }
 
     internal var isDarkMode: Boolean = false
@@ -294,6 +380,7 @@ class WinterFrostView @JvmOverloads constructor(
     private var lightMode: LightAtmosphere = LightAtmosphere.WINDY_LEAVES
     private var darkMode: DarkAtmosphere = DarkAtmosphere.WINTER_SNOW
     private var accentColor: Int = Color.parseColor("#26B8C4")
+    internal var baseBgColor: Int = Color.parseColor("#F2F6FA")
     private var linkedFrostBackdrop: KeypadFrostBackdropView? = null
     private var keypadClipTarget: View? = null
     private val clipRect = RectF()
@@ -376,13 +463,15 @@ class WinterFrostView @JvmOverloads constructor(
         enabled: Boolean,
         light: LightAtmosphere,
         darkStyle: DarkAtmosphere,
-        accent: Int
+        accent: Int,
+        baseBg: Int = Color.parseColor(if (dark) "#1A2026" else "#F2F6FA")
     ) {
         isDarkMode = dark
         atmosphereEnabled = enabled
         lightMode = light
         darkMode = darkStyle
         accentColor = accent
+        baseBgColor = baseBg
         visibility = if (enabled) VISIBLE else GONE
         linkedFrostBackdrop?.visibility = if (enabled) VISIBLE else GONE
         linkedFrostBackdrop?.applyGpuFrost(enabled)
@@ -395,6 +484,7 @@ class WinterFrostView @JvmOverloads constructor(
     fun setTheme(dark: Boolean) {
         isDarkMode = dark
         accentColor = Color.parseColor(if (dark) "#26B8C4" else "#E0867A")
+        baseBgColor = Color.parseColor(if (dark) "#1A2026" else "#F2F6FA")
         rebuildCachedShaders()
         invalidate()
         linkedFrostBackdrop?.invalidate()
@@ -827,72 +917,102 @@ class WinterFrostView @JvmOverloads constructor(
     }
 
     // =========================================================================
-    //  Cloudy Sky (light theme): soft drifting layered clouds
+    //  Cloudy Sky (light theme): crisp layered vector clouds & gentle breeze ribbons
     // =========================================================================
 
     private fun stepClouds(dt: Float) {
         for (cl in clouds) {
             cl.xFrac += cl.speed * dt
-            if (cl.xFrac > 1f + cl.widthFrac) cl.xFrac = -cl.widthFrac
+            val pad = cl.widthFrac * 0.62f
+            if (cl.xFrac > 1f + pad) cl.xFrac = -pad
         }
     }
 
     private fun drawClouds(canvas: Canvas, w: Float, h: Float, boost: Float) {
-        val body = ensureBodyPuff()
-        val top = ensureTopPuff()
-        val gain = boost.coerceIn(1f, 1.5f)
+        val gain = boost.coerceIn(1f, 1.55f)
+        val cloudScale = minOf(w, h * 1.15f)
+
+        // 3 gentle drifting vector breeze ribbons matching the Windy Leaves stroke aesthetic
+        strokePaint.strokeWidth = (if (boost > 1.1f) 2.2f else 1.45f) * density
+        for (i in 0 until 3) {
+            val prog = ((elapsedSec * (0.045f + i * 0.014f) + i * 0.34f) % 1.35f) - 0.18f
+            val startX = prog * w - 90f * density
+            val endX = prog * w + 85f * density
+            val baseY = (0.145f + i * 0.165f) * h
+            val wave = sin((elapsedSec * 1.15f + i * 2.2f).toDouble()).toFloat() * 8f * density
+            val fade = sin((prog.coerceIn(0f, 1f) * PI)).toFloat()
+            windPath.rewind()
+            windPath.moveTo(startX, baseY)
+            windPath.quadTo((startX + endX) * 0.5f, baseY - wave, endX, baseY + wave * 0.45f)
+            strokePaint.color = Color.argb((0.36f * fade * gain * 255f).toInt().coerceIn(0, 185), 108, 164, 198)
+            canvas.drawPath(windPath, strokePaint)
+        }
+
+        // Layered flat-vector clouds (far -> mid -> near) with underside shadow band & sunlit crest
+        val outlineWidth = (if (boost > 1.1f) 1.5f else 1.15f) * density
+        val crestWidth = (if (boost > 1.1f) 2.0f else 1.55f) * density
+
         for (cl in clouds) {
-            val cw = cl.widthFrac * w
+            val cw = cl.widthFrac * cloudScale
             if (cw <= 1f) continue
             val cx = cl.xFrac * w
-            val cy = cl.yFrac * h
-            val a = (cl.alpha * gain).coerceIn(0f, 1f)
-            // Two passes so the lighter crown puffs always sit on top of the body.
-            for (wantTop in 0..1) {
-                val isTop = wantTop == 1
-                cloudPaint.alpha = if (isTop) {
-                    (a * 150f).toInt().coerceIn(0, 255)
-                } else {
-                    (a * 195f).toInt().coerceIn(0, 255)
+            val bob = sin((elapsedSec * cl.bobFreq + cl.phase).toDouble()).toFloat() * cl.bobAmpDp * density
+            val cy = cl.yFrac * h + bob
+            val shape = cloudShapes[cl.archetype]
+
+            // Depth-graded sky-slate vector palette
+            val bodyR: Int; val bodyG: Int; val bodyB: Int; val bodyBaseA: Float
+            val bandR: Int; val bandG: Int; val bandB: Int; val bandBaseA: Float
+            val strokeR: Int; val strokeG: Int; val strokeB: Int; val strokeBaseA: Float
+            val rimBaseA: Float
+            when (cl.depth) {
+                0 -> {
+                    bodyR = 196; bodyG = 216; bodyB = 234; bodyBaseA = 175f
+                    bandR = 176; bandG = 200; bandB = 222; bandBaseA = 165f
+                    strokeR = 152; strokeG = 182; strokeB = 208; strokeBaseA = 135f
+                    rimBaseA = 145f
                 }
-                for (p in cl.puffs) {
-                    if (p.top != isTop) continue
-                    val rad = p.radius * cw
-                    if (rad <= 0.5f) continue
-                    val px = cx + p.dx * cw
-                    val py = cy + p.dy * cw
-                    cloudDst.set(px - rad, py - rad, px + rad, py + rad)
-                    canvas.drawBitmap(if (isTop) top else body, null, cloudDst, cloudPaint)
+                1 -> {
+                    bodyR = 174; bodyG = 202; bodyB = 226; bodyBaseA = 200f
+                    bandR = 150; bandG = 184; bandB = 212; bandBaseA = 190f
+                    strokeR = 126; strokeG = 164; strokeB = 196; strokeBaseA = 165f
+                    rimBaseA = 185f
+                }
+                else -> {
+                    bodyR = 156; bodyG = 190; bodyB = 218; bodyBaseA = 215f
+                    bandR = 132; bandG = 170; bandB = 202; bandBaseA = 205f
+                    strokeR = 108; strokeG = 148; strokeB = 184; strokeBaseA = 185f
+                    rimBaseA = 205f
                 }
             }
+
+            cloudMatrix.setScale(cw, cw)
+            cloudMatrix.postTranslate(cx, cy)
+            shape.body.transform(cloudMatrix, cloudDrawPath)
+            shape.crest.transform(cloudMatrix, cloudCrestPath)
+
+            // 1. Crisp single-contour vector body fill
+            fillPaint.color = Color.argb((bodyBaseA * gain).toInt().coerceIn(0, 240), bodyR, bodyG, bodyB)
+            canvas.drawPath(cloudDrawPath, fillPaint)
+
+            // 2. Flat-vector underside shadow band clipped inside the cloud contour
+            val save = canvas.save()
+            canvas.clipPath(cloudDrawPath)
+            fillPaint.color = Color.argb((bandBaseA * gain).toInt().coerceIn(0, 235), bandR, bandG, bandB)
+            cloudBandRect.set(cx - cw * 0.56f, cy - cw * 0.082f, cx + cw * 0.56f, cy + 2f)
+            canvas.drawRect(cloudBandRect, fillPaint)
+            canvas.restoreToCount(save)
+
+            // 3. Clean vector silhouette outline
+            strokePaint.strokeWidth = outlineWidth
+            strokePaint.color = Color.argb((strokeBaseA * gain).toInt().coerceIn(0, 225), strokeR, strokeG, strokeB)
+            canvas.drawPath(cloudDrawPath, strokePaint)
+
+            // 4. Sunlit white crest highlight arcs along the upper domes
+            strokePaint.strokeWidth = crestWidth
+            strokePaint.color = Color.argb((rimBaseA * gain).toInt().coerceIn(0, 235), 255, 255, 255)
+            canvas.drawPath(cloudCrestPath, strokePaint)
         }
-    }
-
-    private fun ensureBodyPuff(): Bitmap =
-        cloudBodyPuffBmp ?: makePuffBitmap(168, 186, 204).also { cloudBodyPuffBmp = it }
-
-    private fun ensureTopPuff(): Bitmap =
-        cloudTopPuffBmp ?: makePuffBitmap(210, 224, 238).also { cloudTopPuffBmp = it }
-
-    /** Pre-renders one soft radial puff sprite (cached) so [drawClouds] allocates nothing per frame. */
-    private fun makePuffBitmap(rr: Int, gg: Int, bb: Int): Bitmap {
-        val size = (76 * density).toInt().coerceIn(16, 512)
-        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        val rad = size * 0.5f
-        val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        p.shader = RadialGradient(
-            rad, rad, rad,
-            intArrayOf(
-                Color.argb(255, rr, gg, bb),
-                Color.argb(228, rr, gg, bb),
-                Color.argb(0, rr, gg, bb)
-            ),
-            floatArrayOf(0f, 0.60f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        c.drawCircle(rad, rad, rad, p)
-        return bmp
     }
 
     // =========================================================================
@@ -1143,7 +1263,7 @@ class KeypadFrostBackdropView @JvmOverloads constructor(
         val save = canvas.save()
         canvas.clipPath(keypadPath)
         // Solid base sky color + boosted particles blurred together on the GPU via RenderEffect
-        frostVeilPaint.color = if (src.isDarkMode) Color.parseColor("#1A2026") else Color.parseColor("#F2F6FA")
+        frostVeilPaint.color = src.baseBgColor
         canvas.drawRect(keypadRect, frostVeilPaint)
         src.drawFullScene(canvas, width.toFloat(), height.toFloat(), alphaBoost = 1.85f)
         canvas.restoreToCount(save)

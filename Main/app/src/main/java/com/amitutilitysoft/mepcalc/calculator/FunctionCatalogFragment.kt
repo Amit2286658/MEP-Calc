@@ -440,7 +440,7 @@ class FunctionCatalogFragment : Fragment() {
         val suggCardBg = Color.parseColor(if (dark) "#22252A" else "#F4F6F9")
         val rowBgColor = Color.parseColor(if (dark) "#2C3038" else "#EAECEF")
         val proj1RowBgColor = Color.parseColor(if (dark) "#1F3236" else "#F9EAE6")
-        val strokeCol = Color.parseColor(if (dark) "#13959B" else "#E58A7B")
+        val strokeCol = (activity as? MainActivity)?.currentThemePalette(dark)?.accent ?: Color.parseColor(if (dark) "#13959B" else "#E58A7B")
         val subStrokeCol = Color.parseColor(if (dark) "#3C4048" else "#D5D9E0")
         val primaryText = Color.parseColor(if (dark) "#ECEFF4" else "#24292F")
         val secondaryText = Color.parseColor(if (dark) "#9AA4B2" else "#57606A")
@@ -1138,7 +1138,7 @@ class FunctionCatalogFragment : Fragment() {
         val dp = { v: Float -> (v * density).toInt() }
         val dark = act.isDarkMode
         val panelBg = if (dark) "#1F262E" else "#F7FAFD"
-        val strokeCol = if (dark) "#26B8C4" else "#E0867A"
+        val strokeColInt = act.currentThemePalette(dark).accent
 
         val panel = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
@@ -1147,7 +1147,7 @@ class FunctionCatalogFragment : Fragment() {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 13f * density
                 setColor(Color.parseColor(panelBg))
-                setStroke((1.2f * density).toInt().coerceAtLeast(1), Color.parseColor(strokeCol))
+                setStroke((1.2f * density).toInt().coerceAtLeast(1), strokeColInt)
             }
             elevation = 12f * density
             setPadding(dp(10f), dp(9f), dp(10f), dp(8f))
@@ -1359,7 +1359,8 @@ class FunctionCatalogFragment : Fragment() {
         val dp = { v: Float -> (v * density).toInt() }
         val dark = act.isDarkMode
         val panelBg = if (dark) "#1F262E" else "#F7FAFD"
-        val strokeCol = if (dark) "#26B8C4" else "#E0867A"
+        val activePal = act.currentThemePalette(dark)
+        val strokeColInt = activePal.accent
 
         fun makeKey(label: String, isAccent: Boolean, widthDp: Float, onClick: () -> Unit): NeumorphicKeyView {
             val key = NeumorphicKeyView(act)
@@ -1369,6 +1370,7 @@ class FunctionCatalogFragment : Fragment() {
             key.shadowPadDp = 2.0f
             key.isAccentKey = isAccent
             key.isDarkThemeMode = dark
+            key.themePalette = activePal
             key.layoutParams = LinearLayout.LayoutParams(dp(widthDp), dp(40f)).apply {
                 marginStart = dp(2f)
                 marginEnd = dp(2f)
@@ -1394,7 +1396,7 @@ class FunctionCatalogFragment : Fragment() {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 13f * density
                 setColor(Color.parseColor(panelBg))
-                setStroke((1.2f * density).toInt().coerceAtLeast(1), Color.parseColor(strokeCol))
+                setStroke((1.2f * density).toInt().coerceAtLeast(1), strokeColInt)
             }
             elevation = 12f * density
             setPadding(dp(9f), dp(9f), dp(9f), dp(8f))

@@ -54,6 +54,15 @@ class NeumorphicKeyView @JvmOverloads constructor(
             }
         }
 
+    var themePalette: AtmospherePalette? = null
+        set(value) {
+            if (field != value) {
+                field = value
+                updateColors()
+                invalidate()
+            }
+        }
+
     var keyRole: KeyRole = KeyRole.DIGIT
         set(value) {
             if (field != value) {
@@ -176,45 +185,29 @@ class NeumorphicKeyView @JvmOverloads constructor(
         val blur = 6f * density
         val offset = 3f * density
 
-        if (isDarkThemeMode) {
-            val surface = when {
-                !isEnabled -> Color.parseColor("#202326")
-                keyRole == KeyRole.PRIMARY_EQUALS && isKeyPressed -> Color.parseColor("#0F7E83")
-                keyRole == KeyRole.PRIMARY_EQUALS -> Color.parseColor("#1D9BA6")
-                isKeyPressed -> Color.parseColor("#22262A")
-                else -> Color.parseColor("#232B33")
-            }
-            val lightShadow = if (keyRole == KeyRole.PRIMARY_EQUALS) Color.parseColor("#22AAB0") else Color.parseColor("#2E3842")
-            val darkShadow = Color.parseColor("#14191F")
-            val txtColor = when {
-                !isEnabled -> Color.parseColor("#5C636A")
-                keyRole == KeyRole.PRIMARY_EQUALS -> Color.parseColor("#FFFFFF")
-                keyRole == KeyRole.OPERATOR -> Color.parseColor("#35C7D2")
-                keyRole == KeyRole.UTILITY -> Color.parseColor("#8FA0AD")
-                else -> Color.parseColor("#D8DEE4")
-            }
-            rimPaint.color = if (keyRole == KeyRole.PRIMARY_EQUALS) Color.parseColor("#38FFFFFF") else Color.parseColor("#14FFFFFF")
-            applyShadowColors(surface, lightShadow, darkShadow, txtColor)
-        } else {
-            val surface = when {
-                !isEnabled -> Color.parseColor("#E6E6E6")
-                keyRole == KeyRole.PRIMARY_EQUALS && isKeyPressed -> Color.parseColor("#DF7968")
-                keyRole == KeyRole.PRIMARY_EQUALS -> Color.parseColor("#E58A7B")
-                isKeyPressed -> Color.parseColor("#EAEAEA")
-                else -> Color.parseColor("#ECF2F7")
-            }
-            val lightShadow = if (keyRole == KeyRole.PRIMARY_EQUALS) Color.parseColor("#F8ACA0") else Color.parseColor("#FFFFFF")
-            val darkShadow = if (keyRole == KeyRole.PRIMARY_EQUALS) Color.parseColor("#C97567") else Color.parseColor("#C7D4DF")
-            val txtColor = when {
-                !isEnabled -> Color.parseColor("#9E9E9E")
-                keyRole == KeyRole.PRIMARY_EQUALS -> Color.parseColor("#FFFFFF")
-                keyRole == KeyRole.OPERATOR -> Color.parseColor("#E58A7B")
-                keyRole == KeyRole.UTILITY -> Color.parseColor("#6A7078")
-                else -> Color.parseColor("#333333")
-            }
-            rimPaint.color = if (keyRole == KeyRole.PRIMARY_EQUALS) Color.parseColor("#44FFFFFF") else Color.parseColor("#55FFFFFF")
-            applyShadowColors(surface, lightShadow, darkShadow, txtColor)
+        val pal = themePalette ?: if (isDarkThemeMode) AtmospherePalette.DARK_WINTER_SNOW else AtmospherePalette.LIGHT_WINDY_LEAVES
+        val surface = when {
+            !isEnabled -> pal.keySurfaceDisabled
+            keyRole == KeyRole.PRIMARY_EQUALS && isKeyPressed -> pal.equalsPressed
+            keyRole == KeyRole.PRIMARY_EQUALS -> pal.equalsBg
+            isKeyPressed -> pal.keySurfacePressed
+            else -> pal.keySurface
         }
+        val lightShadow = if (keyRole == KeyRole.PRIMARY_EQUALS) pal.equalsLightShadow else pal.keyLightShadow
+        val darkShadow = if (keyRole == KeyRole.PRIMARY_EQUALS) pal.equalsDarkShadow else pal.keyDarkShadow
+        val txtColor = when {
+            !isEnabled -> pal.disabledText
+            keyRole == KeyRole.PRIMARY_EQUALS -> Color.WHITE
+            keyRole == KeyRole.OPERATOR -> pal.operatorText
+            keyRole == KeyRole.UTILITY -> pal.utilityText
+            else -> pal.digitText
+        }
+        rimPaint.color = if (isDarkThemeMode) {
+            if (keyRole == KeyRole.PRIMARY_EQUALS) Color.parseColor("#38FFFFFF") else Color.parseColor("#14FFFFFF")
+        } else {
+            if (keyRole == KeyRole.PRIMARY_EQUALS) Color.parseColor("#44FFFFFF") else Color.parseColor("#55FFFFFF")
+        }
+        applyShadowColors(surface, lightShadow, darkShadow, txtColor)
 
         typeface = if (keyRole == KeyRole.PRIMARY_EQUALS) {
             Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
@@ -254,7 +247,8 @@ class NeumorphicKeyView @JvmOverloads constructor(
 
     private fun getOrBuildShadowBitmap(w: Int, h: Int): Bitmap? {
         if (w <= 0 || h <= 0) return null
-        val cacheKey = "${w}x${h}:${if (isDarkThemeMode) 1 else 0}:${keyRole.ordinal}:${if (isKeyPressed) 1 else 0}:${if (isEnabled) 1 else 0}:$cornerRadiusDp:$shadowPadDp"
+        val palId = themePalette?.id ?: if (isDarkThemeMode) "d" else "l"
+        val cacheKey = "${w}x${h}:$palId:${keyRole.ordinal}:${if (isKeyPressed) 1 else 0}:${if (isEnabled) 1 else 0}:$cornerRadiusDp:$shadowPadDp"
         shadowBitmapCache.get(cacheKey)?.let { cached ->
             if (!cached.isRecycled) return cached
         }

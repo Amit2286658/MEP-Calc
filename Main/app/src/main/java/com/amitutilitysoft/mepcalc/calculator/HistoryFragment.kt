@@ -134,7 +134,7 @@ class HistoryFragment : Fragment() {
             if (fadeInPlaceholder) springFadeInView(placeholder)
         } else {
             val touchSlop = ViewConfiguration.get(ctx).scaledTouchSlop.toFloat()
-            val accentCol = Color.parseColor(if (dark) "#26B8C4" else "#E0867A")
+            val accentCol = (activity as? MainActivity)?.currentThemePalette(dark)?.accent ?: Color.parseColor(if (dark) "#26B8C4" else "#E0867A")
             val badgeBg = Color.argb(if (dark) 36 else 26, Color.red(accentCol), Color.green(accentCol), Color.blue(accentCol))
 
             items.take(15).forEachIndexed { itemIdx, item ->
