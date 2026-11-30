@@ -1,6 +1,7 @@
 package com.amitutilitysoft.mepcalc
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorMatrix
@@ -40,6 +41,7 @@ private const val BUSY_SCENE_ALPHA = 0.6f
 enum class LightAtmosphere(val key: String, val label: String) {
     WINDY_LEAVES("windy_leaves", "Windy Leaves"),
     SUNNY_FLARES("sunny_flares", "Sunny Flares"),
+    CLOUDY("cloudy", "Cloudy"),
     METABALLS("metaballs", "Liquid Blobs");
 
     companion object {
@@ -108,6 +110,24 @@ class WinterFrostView @JvmOverloads constructor(
         val radiusFrac: Float,
         val wobbleFreq: Float,
         val phase: Float
+    )
+
+    /** One soft circular puff inside a cloud, measured in cloud-width units. */
+    private data class CloudPuff(
+        val dx: Float,
+        val dy: Float,
+        val radius: Float,
+        val top: Boolean
+    )
+
+    /** A drifting cluster of puffs forming a fluffy cloud. */
+    private data class Cloud(
+        var xFrac: Float,
+        val yFrac: Float,
+        val widthFrac: Float,
+        val speed: Float,
+        val alpha: Float,
+        val puffs: List<CloudPuff>
     )
 
     private val snowParticles: List<Particle> = List(26) { i ->
@@ -221,6 +241,53 @@ class WinterFrostView @JvmOverloads constructor(
     }
     private val metaCentersUniform = FloatArray(16)
     private val metaRadiiUniform = FloatArray(8)
+
+    // Drifting soft clouds for the light-theme "Cloudy" atmosphere
+    private val clouds: List<Cloud> = listOf(
+        buildCloud(41001, xFrac = -0.10f, yFrac = 0.11f, widthFrac = 0.52f, speed = 0.010f, alpha = 0.72f),
+        buildCloud(41002, xFrac = 0.46f, yFrac = 0.075f, widthFrac = 0.40f, speed = 0.007f, alpha = 0.58f),
+        buildCloud(41003, xFrac = 0.84f, yFrac = 0.17f, widthFrac = 0.60f, speed = 0.013f, alpha = 0.66f),
+        buildCloud(41004, xFrac = 0.22f, yFrac = 0.27f, widthFrac = 0.46f, speed = 0.009f, alpha = 0.50f),
+        buildCloud(41005, xFrac = 0.68f, yFrac = 0.31f, widthFrac = 0.38f, speed = 0.006f, alpha = 0.44f),
+        buildCloud(41006, xFrac = -0.34f, yFrac = 0.33f, widthFrac = 0.44f, speed = 0.012f, alpha = 0.46f)
+    )
+    private var cloudBodyPuffBmp: Bitmap? = null
+    private var cloudTopPuffBmp: Bitmap? = null
+    private val cloudPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val cloudDst = RectF()
+
+    private fun buildCloud(
+        seed: Int,
+        xFrac: Float,
+        yFrac: Float,
+        widthFrac: Float,
+        speed: Float,
+        alpha: Float
+    ): Cloud {
+        val r = Random(seed)
+        val puffs = ArrayList<CloudPuff>(9)
+        val count = 5 + r.nextInt(3) // 5..7 body puffs
+        for (i in 0 until count) {
+            val t = i / (count - 1).toFloat()
+            val dx = (t - 0.5f) * 0.78f
+            val arch = sin(t * PI).toFloat()
+            val radius = 0.17f + arch * 0.09f + r.nextFloat() * 0.045f
+            val dy = -arch * 0.11f + (r.nextFloat() - 0.5f) * 0.045f
+            puffs.add(CloudPuff(dx, dy, radius, top = arch > 0.55f && i % 2 == 0))
+        }
+        // Two soft highlight tufts crowning the cloud
+        for (i in 0 until 2) {
+            puffs.add(
+                CloudPuff(
+                    dx = (r.nextFloat() - 0.5f) * 0.42f,
+                    dy = -0.16f - r.nextFloat() * 0.05f,
+                    radius = 0.13f + r.nextFloat() * 0.05f,
+                    top = true
+                )
+            )
+        }
+        return Cloud(xFrac, yFrac, widthFrac, speed, alpha, puffs)
+    }
 
     internal var isDarkMode: Boolean = false
     internal var atmosphereEnabled: Boolean = true
@@ -520,6 +587,7 @@ class WinterFrostView @JvmOverloads constructor(
                     }
                 }
                 LightAtmosphere.METABALLS -> stepMetaballs(dt)
+                LightAtmosphere.CLOUDY -> stepClouds(dt)
             }
         }
     }
@@ -584,6 +652,7 @@ class WinterFrostView @JvmOverloads constructor(
             when (lightMode) {
                 LightAtmosphere.WINDY_LEAVES -> drawWindyLeaves(canvas, w, h, alphaBoost)
                 LightAtmosphere.SUNNY_FLARES -> drawSunnyFlareBlooms(canvas, w, h, alphaBoost)
+                LightAtmosphere.CLOUDY -> drawClouds(canvas, w, h, alphaBoost)
                 LightAtmosphere.METABALLS -> drawSubdued(canvas, w, h) { drawMetaballs(canvas, w, h, alphaBoost) }
             }
         }
@@ -755,6 +824,75 @@ class WinterFrostView @JvmOverloads constructor(
         }
         fillPaint.shader = null
         canvas.restoreToCount(save)
+    }
+
+    // =========================================================================
+    //  Cloudy Sky (light theme): soft drifting layered clouds
+    // =========================================================================
+
+    private fun stepClouds(dt: Float) {
+        for (cl in clouds) {
+            cl.xFrac += cl.speed * dt
+            if (cl.xFrac > 1f + cl.widthFrac) cl.xFrac = -cl.widthFrac
+        }
+    }
+
+    private fun drawClouds(canvas: Canvas, w: Float, h: Float, boost: Float) {
+        val body = ensureBodyPuff()
+        val top = ensureTopPuff()
+        val gain = boost.coerceIn(1f, 1.5f)
+        for (cl in clouds) {
+            val cw = cl.widthFrac * w
+            if (cw <= 1f) continue
+            val cx = cl.xFrac * w
+            val cy = cl.yFrac * h
+            val a = (cl.alpha * gain).coerceIn(0f, 1f)
+            // Two passes so the lighter crown puffs always sit on top of the body.
+            for (wantTop in 0..1) {
+                val isTop = wantTop == 1
+                cloudPaint.alpha = if (isTop) {
+                    (a * 150f).toInt().coerceIn(0, 255)
+                } else {
+                    (a * 195f).toInt().coerceIn(0, 255)
+                }
+                for (p in cl.puffs) {
+                    if (p.top != isTop) continue
+                    val rad = p.radius * cw
+                    if (rad <= 0.5f) continue
+                    val px = cx + p.dx * cw
+                    val py = cy + p.dy * cw
+                    cloudDst.set(px - rad, py - rad, px + rad, py + rad)
+                    canvas.drawBitmap(if (isTop) top else body, null, cloudDst, cloudPaint)
+                }
+            }
+        }
+    }
+
+    private fun ensureBodyPuff(): Bitmap =
+        cloudBodyPuffBmp ?: makePuffBitmap(168, 186, 204).also { cloudBodyPuffBmp = it }
+
+    private fun ensureTopPuff(): Bitmap =
+        cloudTopPuffBmp ?: makePuffBitmap(210, 224, 238).also { cloudTopPuffBmp = it }
+
+    /** Pre-renders one soft radial puff sprite (cached) so [drawClouds] allocates nothing per frame. */
+    private fun makePuffBitmap(rr: Int, gg: Int, bb: Int): Bitmap {
+        val size = (76 * density).toInt().coerceIn(16, 512)
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val rad = size * 0.5f
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.shader = RadialGradient(
+            rad, rad, rad,
+            intArrayOf(
+                Color.argb(255, rr, gg, bb),
+                Color.argb(228, rr, gg, bb),
+                Color.argb(0, rr, gg, bb)
+            ),
+            floatArrayOf(0f, 0.60f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        c.drawCircle(rad, rad, rad, p)
+        return bmp
     }
 
     // =========================================================================
