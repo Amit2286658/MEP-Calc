@@ -138,32 +138,45 @@ class TabWaterDropView @JvmOverloads constructor(
         pickRandomStyleForNewTransition()
     }
 
-    /** Drives the transition directly from ViewPager2 `positionOffset` (reverses cleanly on cancel). */
+    /**
+     * Drives the transition directly from ViewPager2 `positionOffset` (reverses cleanly on cancel).
+     * [travelBackward] means the finger is moving towards lower page indices, where the pager
+     * reports the lower page first and counts the offset down; in that case the source/target
+     * are swapped and progress is inverted so the flourish plays forward along the finger.
+     */
     fun updateSwipeBar(
         fLeft: Float, fRight: Float,
         tLeft: Float, tRight: Float,
         offset: Float,
-        color: Int
+        color: Int,
+        travelBackward: Boolean = false
     ) {
         if (isTapAnimating) return
         settleAnimator?.cancel()
         accentColor = color
         val o = offset.coerceIn(0f, 1f)
-        if (o <= 0.004f) {
+
+        val fromL = if (travelBackward) tLeft else fLeft
+        val fromR = if (travelBackward) tRight else fRight
+        val toL = if (travelBackward) fLeft else tLeft
+        val toR = if (travelBackward) fRight else tRight
+        val p = if (travelBackward) 1f - o else o
+
+        if (p <= 0.004f) {
             isTransitioning = false
-            restLeft = fLeft
-            restRight = fRight
-        } else if (o >= 0.996f) {
+            restLeft = fromL
+            restRight = fromR
+        } else if (p >= 0.996f) {
             isTransitioning = false
-            restLeft = tLeft
-            restRight = tRight
+            restLeft = toL
+            restRight = toR
         } else {
             isTransitioning = true
-            fromLeft = fLeft
-            fromRight = fRight
-            toLeft = tLeft
-            toRight = tRight
-            progress = o
+            fromLeft = fromL
+            fromRight = fromR
+            toLeft = toL
+            toRight = toR
+            progress = p
         }
         settleScaleX = 1f
         invalidate()

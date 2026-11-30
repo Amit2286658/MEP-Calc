@@ -186,6 +186,12 @@ internal fun MainActivity.updateTabIndicators(
     prevIndex: Int = selectedTabIndex,
     distance: Int = 1
 ) {
+    // While the user is actively swiping, the pager offset drives the bar and
+    // icon crossfade continuously through updateSlidingTabIndicator(). Snapping
+    // here would cancel that in-flight swipe animation and make a swipe look
+    // like a tap. Defer the final resting state until the pager goes IDLE.
+    if (!animate && tabChangeFromUserSwipe) return
+
     val accentColor = if (isDarkMode) "#26B8C4" else "#E0867A"
     val inactiveIconColor = if (isDarkMode) "#D6E2EC" else "#33424E"
     val accentInt = Color.parseColor(accentColor)

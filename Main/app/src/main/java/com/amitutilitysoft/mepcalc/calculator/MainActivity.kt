@@ -100,6 +100,8 @@ class MainActivity : AppCompatActivity() {
     internal var lastSlidingIndicatorX: Float = 0f
     internal var tabChangeFromUserSwipe: Boolean = false
     internal var isProgrammaticTabJump: Boolean = false
+    /** -1 = swipe towards lower indices, +1 = towards higher, 0 = not resolved yet (per gesture). */
+    internal var swipeTabDirection: Int = 0
 
     fun setCalculatorLiveBlur(radiusPx: Float) {
         Frost.setLiveBlurRadius(binding.calculatorContainer, radiusPx)
@@ -671,12 +673,14 @@ class MainActivity : AppCompatActivity() {
                 if (state == ViewPager2.SCROLL_STATE_DRAGGING) {
                     isProgrammaticTabJump = false
                     tabChangeFromUserSwipe = true
+                    swipeTabDirection = 0
                     binding.tabWaterDrop.onSwipeStarted()
                 } else if (state == ViewPager2.SCROLL_STATE_IDLE) {
                     val wasSwipe = tabChangeFromUserSwipe
                     val wasJump = isProgrammaticTabJump
                     tabChangeFromUserSwipe = false
                     isProgrammaticTabJump = false
+                    swipeTabDirection = 0
                     if (!wasJump && !binding.tabWaterDrop.isTapAnimating) {
                         updateSlidingTabIndicator(selectedTabIndex, 0f)
                     }
@@ -729,6 +733,18 @@ class MainActivity : AppCompatActivity() {
         val offset = positionOffset.coerceIn(0f, 1f)
         val density = resources.displayMetrics.density
 
+        // Resolve the physical swipe direction once per gesture. ViewPager2
+        // always reports the lower page as `position`, so a position below the
+        // page the drag started from proves a backward swipe; an unchanged
+        // position with a non-zero offset proves a forward swipe. The result is
+        // locked for the whole gesture (including settling) so the subsequent
+        // onPageSelected update of `selectedTabIndex` cannot flip it.
+        if (tabChangeFromUserSwipe && swipeTabDirection == 0) {
+            if (idx < selectedTabIndex) swipeTabDirection = -1
+            else if (offset > 0.001f) swipeTabDirection = 1
+        }
+        val travelBackward = tabChangeFromUserSwipe && swipeTabDirection < 0
+
         val insetPx = 5f * density
         val startLeft = curTab.left + insetPx
         val startRight = curTab.right - insetPx
@@ -746,7 +762,7 @@ class MainActivity : AppCompatActivity() {
 
         val accentInt = Color.parseColor(if (isDarkMode) "#26B8C4" else "#E0867A")
         val inactiveInt = Color.parseColor(if (isDarkMode) "#D6E2EC" else "#33424E")
-        binding.tabWaterDrop.updateSwipeBar(startLeft, startRight, endLeft, endRight, offset, accentInt)
+        binding.tabWaterDrop.updateSwipeBar(startLeft, startRight, endLeft, endRight, offset, accentInt, travelBackward)
 
         if (offset > 0.01f && offset < 0.99f && idx != (idx + 1).coerceAtMost(tabs.lastIndex)) {
             val tabIcons = listOf(

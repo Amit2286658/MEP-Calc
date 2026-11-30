@@ -22,6 +22,13 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
+/**
+ * Opacity applied to every ambient background scene (light and dark). The
+ * atmospheres are decorative, so they draw at half strength to keep the
+ * calculator's content visually dominant.
+ */
+private const val AMBIENT_SCENE_ALPHA = 0.5f
+
 enum class LightAtmosphere(val key: String, val label: String) {
     WINDY_LEAVES("windy_leaves", "Windy Leaves"),
     SUNNY_FLARES("sunny_flares", "Sunny Flares"),
@@ -698,6 +705,17 @@ class WinterFrostView @JvmOverloads constructor(
     /** Renders the full crisp scene; also called by [KeypadFrostBackdropView] for real GPU blur. */
     internal fun drawFullScene(canvas: Canvas, w: Float, h: Float, alphaBoost: Float) {
         if (!atmosphereEnabled || w <= 0f || h <= 0f) return
+        // Decorative backgrounds render at half opacity (light and dark alike) so
+        // they sit behind the calculator instead of competing with the content.
+        val layer = canvas.saveLayerAlpha(0f, 0f, w, h, (AMBIENT_SCENE_ALPHA * 255f).toInt())
+        try {
+            drawSceneContent(canvas, w, h, alphaBoost)
+        } finally {
+            canvas.restoreToCount(layer)
+        }
+    }
+
+    private fun drawSceneContent(canvas: Canvas, w: Float, h: Float, alphaBoost: Float) {
         if (sheenPaint.shader != null) {
             canvas.drawRect(0f, 0f, w, h * 0.48f, sheenPaint)
         }
