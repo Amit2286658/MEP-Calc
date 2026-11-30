@@ -99,6 +99,7 @@ class MainActivity : AppCompatActivity() {
     internal var pendingTabPhysicsPage: Int = -1
     internal var lastSlidingIndicatorX: Float = 0f
     internal var tabChangeFromUserSwipe: Boolean = false
+    internal var isProgrammaticTabJump: Boolean = false
 
     fun setCalculatorLiveBlur(radiusPx: Float) {
         Frost.setLiveBlurRadius(binding.calculatorContainer, radiusPx)
@@ -653,7 +654,9 @@ class MainActivity : AppCompatActivity() {
                 positionOffset: Float,
                 positionOffsetPixels: Int
             ) {
-                updateSlidingTabIndicator(position, positionOffset)
+                if (!isProgrammaticTabJump && !binding.tabWaterDrop.isTapAnimating) {
+                    updateSlidingTabIndicator(position, positionOffset)
+                }
                 if (pendingTabPhysicsPage != -1 && pendingTabPhysicsPage == selectedTabIndex) {
                     val currentFloatPos = position + positionOffset
                     if (kotlin.math.abs(currentFloatPos - selectedTabIndex) <= 0.65f) {
@@ -666,12 +669,17 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageScrollStateChanged(state: Int) {
                 if (state == ViewPager2.SCROLL_STATE_DRAGGING) {
+                    isProgrammaticTabJump = false
                     tabChangeFromUserSwipe = true
                     binding.tabWaterDrop.onSwipeStarted()
                 } else if (state == ViewPager2.SCROLL_STATE_IDLE) {
                     val wasSwipe = tabChangeFromUserSwipe
+                    val wasJump = isProgrammaticTabJump
                     tabChangeFromUserSwipe = false
-                    updateSlidingTabIndicator(selectedTabIndex, 0f)
+                    isProgrammaticTabJump = false
+                    if (!wasJump && !binding.tabWaterDrop.isTapAnimating) {
+                        updateSlidingTabIndicator(selectedTabIndex, 0f)
+                    }
                     if (wasSwipe) {
                         val tabs = listOf(
                             binding.tabHistory, binding.tabBasic, binding.tabExtended,
@@ -901,6 +909,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun refreshPrimaryDisplay(pulse: Boolean = true) {
+        MetaballEffects.cancelTextMorph(binding.tvPrimaryDisplay)
         val shown = expressionText.ifEmpty { "0.0" }
         binding.tvPrimaryDisplay.text = shown
         val safeCursor = if (expressionText.isEmpty()) shown.length else cursorPos.coerceIn(0, expressionText.length)
@@ -938,6 +947,7 @@ class MainActivity : AppCompatActivity() {
                         val unitTag = if (outcome.unit != "none") " [${outcome.unit}]" else ""
                         val previewText = "${outcome.value}$unitTag"
                         if (binding.tvSecondaryDisplay.text?.toString() != previewText) {
+                            MetaballEffects.cancelTextMorph(binding.tvSecondaryDisplay)
                             binding.tvSecondaryDisplay.text = previewText
                         }
                         binding.tvSecondaryDisplay.animate()
@@ -1207,6 +1217,8 @@ class MainActivity : AppCompatActivity() {
                     tabSpringPulse(tab, 1, 1)
                     triggerTabPagePhysics(idx, 1, 1)
                 } else {
+                    isProgrammaticTabJump = true
+                    tabChangeFromUserSwipe = false
                     binding.viewPager.setCurrentItem(idx, true)
                 }
             }

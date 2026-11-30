@@ -206,7 +206,7 @@ fun MainActivity.showAboutInfoWindow() {
             0,
             1f
         ).apply { bottomMargin = dp(10f) }
-    }
+    }.also { MetaballEffects.attachMetaballEdge(it, edgeHeightDp = 28f) }
     val scrollContent = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         layoutParams = LinearLayout.LayoutParams(
@@ -338,35 +338,45 @@ fun MainActivity.showAboutInfoWindow() {
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { bottomMargin = dp(4f) }
     })
-    val lightRow = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = dp(8f) }
-    }
-    LightAtmosphere.values().forEachIndexed { idx, mode ->
-        val chip = TextView(this).apply {
-            text = mode.label
-            textSize = 11.5f
-            setTypeface(typeface, Typeface.BOLD)
-            gravity = Gravity.CENTER
-            setPadding(dp(10f), dp(6f), dp(10f), dp(6f))
-            isClickable = true
-            isFocusable = true
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                if (idx > 0) marginStart = dp(6f)
-            }
-            setOnClickListener {
-                selLight = mode
-                if (!atmoEnabled) atmoEnabled = true
-                applyAtmoSelection()
-            }
+    LightAtmosphere.values().toList().chunked(3).forEachIndexed { rowIdx, rowModes ->
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(if (rowIdx == 0) 5f else 8f) }
         }
-        lightChips.add(mode to chip)
-        lightRow.addView(chip)
+        rowModes.forEachIndexed { idx, mode ->
+            val chip = TextView(this).apply {
+                text = mode.label
+                textSize = 10.6f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setTypeface(typeface, Typeface.BOLD)
+                gravity = Gravity.CENTER
+                setPadding(dp(6f), dp(6f), dp(6f), dp(6f))
+                isClickable = true
+                isFocusable = true
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx > 0) marginStart = dp(5f)
+                }
+                setOnClickListener {
+                    selLight = mode
+                    if (!atmoEnabled) atmoEnabled = true
+                    applyAtmoSelection()
+                }
+            }
+            lightChips.add(mode to chip)
+            row.addView(chip)
+        }
+        // Keep trailing row aligned to the 3-column grid
+        repeat(3 - rowModes.size) {
+            row.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = dp(5f) }
+            })
+        }
+        atmoBox.addView(row)
     }
-    atmoBox.addView(lightRow)
 
     atmoBox.addView(TextView(this).apply {
         text = "Dark theme"
@@ -378,87 +388,46 @@ fun MainActivity.showAboutInfoWindow() {
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { bottomMargin = dp(4f) }
     })
-    val darkRow = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        )
-    }
-    DarkAtmosphere.values().forEachIndexed { idx, mode ->
-        val chip = TextView(this).apply {
-            text = mode.label
-            textSize = 10.8f
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            setTypeface(typeface, Typeface.BOLD)
-            gravity = Gravity.CENTER
-            setPadding(dp(6f), dp(6f), dp(6f), dp(6f))
-            isClickable = true
-            isFocusable = true
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                if (idx > 0) marginStart = dp(5f)
-            }
-            setOnClickListener {
-                selDark = mode
-                if (!atmoEnabled) atmoEnabled = true
-                applyAtmoSelection()
-            }
+    val darkRows = DarkAtmosphere.values().toList().chunked(3)
+    darkRows.forEachIndexed { rowIdx, rowModes ->
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { if (rowIdx < darkRows.lastIndex) bottomMargin = dp(5f) }
         }
-        darkChips.add(mode to chip)
-        darkRow.addView(chip)
-    }
-    atmoBox.addView(darkRow)
-
-    var selTabAnim = TabBarAnimStyle.fromKey(prefs.getString("tab_bar_anim_mode", TabBarAnimStyle.AUTO.key))
-    val tabAnimChips = mutableListOf<Pair<TabBarAnimStyle, TextView>>()
-    fun refreshTabAnimChips() {
-        tabAnimChips.forEach { (style, tv) -> styleChoiceChip(tv, style == selTabAnim, true) }
-    }
-    atmoBox.addView(TextView(this).apply {
-        text = "Tab bar transition"
-        textSize = 11f
-        setTextColor(secondaryText)
-        setTypeface(typeface, Typeface.BOLD)
-        layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(8f); bottomMargin = dp(4f) }
-    })
-    val tabAnimRow = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        )
-    }
-    TabBarAnimStyle.values().forEachIndexed { idx, style ->
-        val chip = TextView(this).apply {
-            text = style.label
-            textSize = 10.5f
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            setTypeface(typeface, Typeface.BOLD)
-            gravity = Gravity.CENTER
-            setPadding(dp(4f), dp(6f), dp(4f), dp(6f))
-            isClickable = true
-            isFocusable = true
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                if (idx > 0) marginStart = dp(4f)
+        rowModes.forEachIndexed { idx, mode ->
+            val chip = TextView(this).apply {
+                text = mode.label
+                textSize = 10.6f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setTypeface(typeface, Typeface.BOLD)
+                gravity = Gravity.CENTER
+                setPadding(dp(6f), dp(6f), dp(6f), dp(6f))
+                isClickable = true
+                isFocusable = true
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx > 0) marginStart = dp(5f)
+                }
+                setOnClickListener {
+                    selDark = mode
+                    if (!atmoEnabled) atmoEnabled = true
+                    applyAtmoSelection()
+                }
             }
-            setOnClickListener {
-                selTabAnim = style
-                prefs.edit().putString("tab_bar_anim_mode", style.key).apply()
-                binding.tabWaterDrop.setAnimationStyle(style)
-                refreshTabAnimChips()
-            }
+            darkChips.add(mode to chip)
+            row.addView(chip)
         }
-        tabAnimChips.add(style to chip)
-        tabAnimRow.addView(chip)
+        repeat(3 - rowModes.size) {
+            row.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = dp(5f) }
+            })
+        }
+        atmoBox.addView(row)
     }
-    atmoBox.addView(tabAnimRow)
     refreshAtmoControls()
-    refreshTabAnimChips()
     scrollContent.addView(atmoBox)
 
     // Section A: Highlights box

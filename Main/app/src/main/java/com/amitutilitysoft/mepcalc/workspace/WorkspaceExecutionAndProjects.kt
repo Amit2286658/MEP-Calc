@@ -842,7 +842,7 @@ internal fun MathWorkspaceFragment.showDrawerFileSearch(anchor: View) {
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         )
-    }
+    }.also { MetaballEffects.attachMetaballEdge(it, edgeHeightDp = 24f) }
     val suggListContainer = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
         layoutParams = ViewGroup.LayoutParams(

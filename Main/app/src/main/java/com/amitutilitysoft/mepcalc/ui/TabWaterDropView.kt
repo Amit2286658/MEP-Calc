@@ -21,28 +21,35 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 enum class TabBarAnimStyle(val key: String, val label: String) {
-    AUTO("auto", "Cycle All"),
     SPIRAL("spiral", "Spiral"),
     RIBBON("ribbon", "Ribbon"),
-    PARTICLES("particles", "Particles");
+    PARTICLES("particles", "Particles"),
+    SLIDE_FADE("slide_fade", "Slide & Fade"),
+    BEND_JUMP("bend_jump", "Bend Jump");
 
     companion object {
-        fun fromKey(key: String?): TabBarAnimStyle =
-            values().firstOrNull { it.key == key } ?: AUTO
+        private val allStyles = values()
+        fun randomExcluding(prev: TabBarAnimStyle?): TabBarAnimStyle {
+            if (allStyles.size <= 1) return allStyles[0]
+            val candidates = allStyles.filter { it != prev }
+            return candidates[Random.nextInt(candidates.size)]
+        }
     }
 }
 
 /**
- * Animated bottom tab bar indicator supporting three distinct neighbouring-tab transitions:
+ * Animated bottom tab bar indicator that randomly picks from five distinct transitions
+ * on every tab change (never repeating the same style twice in a row):
  * 1. [TabBarAnimStyle.SPIRAL] — bar coils upward into a tight spiral/circle midway between
  *    icons, then spirals back out to settle as the target icon's bottom bar.
  * 2. [TabBarAnimStyle.RIBBON] — bar twists around its horizontal axis like a silk ribbon
  *    with front/back lighting sheen, then untwists flat onto the target icon.
  * 3. [TabBarAnimStyle.PARTICLES] — bar fragments into micro-particles while sliding out,
  *    streams across, and coalesces back into the solid bottom bar on landing.
- *
- * Driven directly by ViewPager2 `positionOffset` during swipes (so cancelling midway
- * smoothly reverses the animation) and by a snappy animator on direct tab taps.
+ * 4. [TabBarAnimStyle.SLIDE_FADE] — slides & fades out from the current tab icon and slides &
+ *    fades in on the target tab icon with spring physics at both launch and landing.
+ * 5. [TabBarAnimStyle.BEND_JUMP] — grabs the bar's center and leaps directly to the target
+ *    icon with elastic bending physics and damped-spring oscillation on takeoff and landing.
  */
 class TabWaterDropView @JvmOverloads constructor(
     context: Context,
@@ -70,9 +77,7 @@ class TabWaterDropView @JvmOverloads constructor(
     }
 
     private var accentColor: Int = Color.parseColor("#26B8C4")
-    private var configuredStyle: TabBarAnimStyle = TabBarAnimStyle.AUTO
-    private var activeStyle: TabBarAnimStyle = TabBarAnimStyle.SPIRAL
-    private var cycleCounter: Int = 0
+    private var activeStyle: TabBarAnimStyle = TabBarAnimStyle.randomExcluding(null)
 
     // Resting bar geometry
     private var restLeft: Float = -1f
@@ -113,22 +118,8 @@ class TabWaterDropView @JvmOverloads constructor(
     val isTapAnimating: Boolean
         get() = tapAnimator?.isRunning == true
 
-    fun setAnimationStyle(style: TabBarAnimStyle) {
-        configuredStyle = style
-        if (style != TabBarAnimStyle.AUTO) {
-            activeStyle = style
-        }
-    }
-
-    private fun pickStyleForNewTransition() {
-        activeStyle = if (configuredStyle == TabBarAnimStyle.AUTO) {
-            val modes = arrayOf(TabBarAnimStyle.SPIRAL, TabBarAnimStyle.RIBBON, TabBarAnimStyle.PARTICLES)
-            val chosen = modes[cycleCounter % modes.size]
-            cycleCounter++
-            chosen
-        } else {
-            configuredStyle
-        }
+    private fun pickRandomStyleForNewTransition() {
+        activeStyle = TabBarAnimStyle.randomExcluding(activeStyle)
     }
 
     /** Snaps the resting bottom bar onto `[left..right]` without animation. */
@@ -142,9 +133,9 @@ class TabWaterDropView @JvmOverloads constructor(
         invalidate()
     }
 
-    /** Called when a user drag starts so `AUTO` cycles to the next animation cleanly once per swipe. */
+    /** Called when a user drag starts so a fresh random style is picked once per swipe. */
     fun onSwipeStarted() {
-        pickStyleForNewTransition()
+        pickRandomStyleForNewTransition()
     }
 
     /** Drives the transition directly from ViewPager2 `positionOffset` (reverses cleanly on cancel). */
@@ -188,7 +179,7 @@ class TabWaterDropView @JvmOverloads constructor(
         isTransitioning = false
 
         settleAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 280L
+            duration = 260L
             interpolator = LinearInterpolator()
             addUpdateListener { anim ->
                 val f = anim.animatedValue as Float
@@ -208,7 +199,10 @@ class TabWaterDropView @JvmOverloads constructor(
         }
     }
 
-    /** Launches the active bar animation on direct tab icon click. */
+    /**
+     * Launches a direct jump animation from `[fLeft..fRight]` to `[tLeft..tRight]` on tab icon click
+     * (never passing through intermediate tabs on non-neighbour jumps).
+     */
     fun launchTapBar(
         fLeft: Float, fRight: Float,
         tLeft: Float, tRight: Float,
@@ -218,7 +212,7 @@ class TabWaterDropView @JvmOverloads constructor(
     ) {
         tapAnimator?.cancel()
         settleAnimator?.cancel()
-        pickStyleForNewTransition()
+        pickRandomStyleForNewTransition()
         accentColor = color
         fromLeft = fLeft
         fromRight = fRight
@@ -227,10 +221,16 @@ class TabWaterDropView @JvmOverloads constructor(
         isTransitioning = true
         settleScaleX = 1f
 
-        val dur = if (isNeighbour) 360L else 260L
+        val dur = when (activeStyle) {
+            TabBarAnimStyle.SLIDE_FADE -> if (isNeighbour) 440L else 480L
+            TabBarAnimStyle.BEND_JUMP -> if (isNeighbour) 460L else 520L
+            else -> if (isNeighbour) 380L else 430L
+        }
+        val useLinear = (activeStyle == TabBarAnimStyle.SLIDE_FADE || activeStyle == TabBarAnimStyle.BEND_JUMP)
+
         tapAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = dur
-            interpolator = DecelerateInterpolator(1.25f)
+            interpolator = if (useLinear) LinearInterpolator() else DecelerateInterpolator(1.25f)
             addUpdateListener { anim ->
                 val p = anim.animatedValue as Float
                 progress = p
@@ -238,13 +238,24 @@ class TabWaterDropView @JvmOverloads constructor(
                 invalidate()
             }
             addListener(object : AnimatorListenerAdapter() {
+                private var cancelled = false
+                override fun onAnimationCancel(animation: Animator) {
+                    cancelled = true
+                }
                 override fun onAnimationEnd(animation: Animator) {
                     if (animation === tapAnimator) tapAnimator = null
+                    if (cancelled) return
                     isTransitioning = false
                     restLeft = tLeft
                     restRight = tRight
                     onProgress?.invoke(1f)
-                    playSettleSpring(tLeft, tRight, color)
+                    if (activeStyle == TabBarAnimStyle.SLIDE_FADE || activeStyle == TabBarAnimStyle.BEND_JUMP) {
+                        // Built-in end spring already settled cleanly
+                        settleScaleX = 1f
+                        invalidate()
+                    } else {
+                        playSettleSpring(tLeft, tRight, color)
+                    }
                 }
             })
             start()
@@ -278,9 +289,11 @@ class TabWaterDropView @JvmOverloads constructor(
 
         val p = progress.coerceIn(0f, 1f)
         when (activeStyle) {
-            TabBarAnimStyle.SPIRAL, TabBarAnimStyle.AUTO -> drawSpiralBar(canvas, p, barCy, solid)
+            TabBarAnimStyle.SPIRAL -> drawSpiralBar(canvas, p, barCy, solid)
             TabBarAnimStyle.RIBBON -> drawRibbonTwistBar(canvas, p, barCy, solid)
             TabBarAnimStyle.PARTICLES -> drawParticleMorphBar(canvas, p, barTop, barBottom, solid)
+            TabBarAnimStyle.SLIDE_FADE -> drawSlideFadeSpringBar(canvas, p, barTop, barBottom, solid)
+            TabBarAnimStyle.BEND_JUMP -> drawBendJumpBar(canvas, p, barCy, solid)
         }
     }
 
@@ -296,14 +309,13 @@ class TabWaterDropView @JvmOverloads constructor(
         val dir = if (tCx >= fCx) 1f else -1f
 
         val cx = fCx + (tCx - fCx) * p
-        val coil = sin(p * PI).toFloat() // 0 at ends, 1 at midpoint
+        val coil = sin(p * PI).toFloat()
         val liftY = barCy - coil * (height * 0.44f)
         val curW = fW + (tW - fW) * p
 
         strokePaint.color = solid
         strokePaint.strokeWidth = barHeightPx * (1f - 0.18f * coil)
 
-        // Blend continuously from a straight horizontal line (coil = 0) into a 1.35-turn spiral/circle (coil = 1)
         val samples = 28
         val maxRadius = (8.5f * density)
         val turns = 1.25f * coil
@@ -311,14 +323,12 @@ class TabWaterDropView @JvmOverloads constructor(
 
         path.rewind()
         for (i in 0..samples) {
-            val u = i.toFloat() / samples // 0..1 along the bar
-            val centered = (u - 0.5f) * 2f // -1..1
+            val u = i.toFloat() / samples
+            val centered = (u - 0.5f) * 2f
 
-            // Straight bar point
             val lineX = cx + centered * (curW * 0.5f) * (1f - coil * 0.85f)
             val lineY = liftY
 
-            // Spiral / circle point around (cx, liftY)
             val theta = spinOffset + centered * (turns * PI.toFloat())
             val rad = maxRadius * (0.45f + 0.55f * (1f - abs(centered) * 0.35f)) * coil
             val spiralX = cx + cos(theta.toDouble()).toFloat() * rad
@@ -343,7 +353,7 @@ class TabWaterDropView @JvmOverloads constructor(
         val dir = if (tCx >= fCx) 1f else -1f
 
         val cx = fCx + (tCx - fCx) * p
-        val twistEnv = sin(p * PI).toFloat() // 0 at rest, 1 at midpoint
+        val twistEnv = sin(p * PI).toFloat()
         val curW = (fW + (tW - fW) * p) * (1f + 0.22f * twistEnv)
         val left = cx - curW * 0.5f
         val liftCy = barCy - twistEnv * (4.5f * density)
@@ -360,9 +370,8 @@ class TabWaterDropView @JvmOverloads constructor(
             val u0 = i.toFloat() / segments
             val u1 = (i + 1).toFloat() / segments
             val x0 = left + i * segW
-            val x1 = x0 + segW + 0.6f // slight overlap prevents hairline seams
+            val x1 = x0 + segW + 0.6f
 
-            // Helical twist angle along the ribbon length
             val a0 = phaseShift + u0 * PI * 2.0 * twistEnv
             val a1 = phaseShift + u1 * PI * 2.0 * twistEnv
             val c0 = cos(a0).toFloat()
@@ -375,7 +384,6 @@ class TabWaterDropView @JvmOverloads constructor(
             val yOff0 = s0 * 2.0f * density * twistEnv
             val yOff1 = s1 * 2.0f * density * twistEnv
 
-            // Front face stays bright accent; back face deepens slightly for genuine 3D ribbon feel
             val facing = (c0 + c1) * 0.5f
             val shade = if (facing >= 0f) 1f else 0.68f + 0.22f * (1f + facing)
             fillPaint.color = Color.rgb(
@@ -399,13 +407,11 @@ class TabWaterDropView @JvmOverloads constructor(
      * source icon, streams across in a soft arc, and re-forms seamlessly into the target bar.
      */
     private fun drawParticleMorphBar(canvas: Canvas, p: Float, barTop: Float, barBottom: Float, solid: Int) {
-        val scatter = sin(p * PI).toFloat() // 0 at ends, 1 mid-flight
         val barCy = (barTop + barBottom) * 0.5f
         val r = Color.red(solid)
         val g = Color.green(solid)
         val b = Color.blue(solid)
 
-        // Solid bar fades out near start (0..0.28) and fades back in near end (0.72..1.0)
         if (p < 0.28f) {
             val barAlpha = (1f - p / 0.28f).coerceIn(0f, 1f)
             val slide = (toLeft - fromLeft) * (p * 0.35f)
@@ -420,11 +426,9 @@ class TabWaterDropView @JvmOverloads constructor(
             canvas.drawRoundRect(barRect, barHeightPx * 0.5f, barHeightPx * 0.5f, fillPaint)
         }
 
-        // Morphing micro-particles streaming from source bar slots to target bar slots
         val particleAlpha = (sin(p * PI).toFloat() * 1.45f).coerceIn(0f, 1f)
         if (particleAlpha > 0.02f) {
             for (s in shards) {
-                // Slight per-particle stagger so trailing particles stream behind leading ones
                 val localP = ((p * 1.18f) - (1f - s.slotFrac) * 0.14f).coerceIn(0f, 1f)
                 val localArc = sin(localP * PI).toFloat()
 
@@ -439,5 +443,140 @@ class TabWaterDropView @JvmOverloads constructor(
                 canvas.drawCircle(x, y, rad, fillPaint)
             }
         }
+    }
+
+    /**
+     * 4. SLIDE & FADE WITH BEGINNING + END SPRING:
+     * Launches off the current tab with a spring recoil/anticipation kick while sliding & fading out,
+     * then slides & fades in onto the target tab with damped-spring overshoot and elastic settle.
+     */
+    private fun drawSlideFadeSpringBar(canvas: Canvas, p: Float, barTop: Float, barBottom: Float, solid: Int) {
+        val fCx = (fromLeft + fromRight) * 0.5f
+        val tCx = (toLeft + toRight) * 0.5f
+        val fHalfW = (fromRight - fromLeft) * 0.5f
+        val tHalfW = (toRight - toLeft) * 0.5f
+        val dir = if (tCx >= fCx) 1f else -1f
+        val slideDist = 26f * density
+        val r = Color.red(solid)
+        val g = Color.green(solid)
+        val b = Color.blue(solid)
+
+        // Phase 1 (0.00..0.48): spring-anticipation launch slide & fade out from current tab
+        if (p < 0.48f) {
+            val u = (p / 0.48f).coerceIn(0f, 1f)
+            // Spring launch curve: brief backward anticipation (-0.18) then snappy acceleration out
+            val tLaunch = u * 0.48
+            val launchRecoil = -(exp(-9.0 * tLaunch) * sin(tLaunch * 26.0)).toFloat() * 0.42f
+            val slideFrac = (u * u * (2.2f - 1.2f * u) + launchRecoil).coerceIn(-0.28f, 1.25f)
+            val cx = fCx + dir * slideDist * slideFrac
+            val stretch = 1f + 0.24f * sin(u * PI).toFloat() - 0.12f * launchRecoil
+            val alpha = (1f - u * u).coerceIn(0f, 1f)
+
+            val hw = fHalfW * stretch
+            barRect.set(cx - hw, barTop, cx + hw, barBottom)
+            fillPaint.color = Color.argb((alpha * 255f).toInt(), r, g, b)
+            canvas.drawRoundRect(barRect, barHeightPx * 0.5f, barHeightPx * 0.5f, fillPaint)
+        }
+
+        // Phase 2 (0.38..1.00): slight overlap, damped-spring slide & fade in on target tab
+        if (p > 0.38f) {
+            val v = ((p - 0.38f) / 0.62f).coerceIn(0f, 1f)
+            val tEnd = v * 0.56
+            val decay = exp(-7.0 * tEnd)
+            // Classic underdamped spring step (overshoots slightly past target then settles crisply)
+            val springRem = (decay * (cos(22.0 * tEnd) + (7.0 / 22.0) * sin(22.0 * tEnd))).toFloat()
+            val pulse = (decay * sin(22.0 * tEnd)).toFloat()
+
+            val cx = tCx - dir * slideDist * springRem
+            val hw = tHalfW * (1f + 0.18f * pulse)
+            val alpha = (v / 0.28f).coerceIn(0f, 1f)
+
+            barRect.set(cx - hw, barTop, cx + hw, barBottom)
+            fillPaint.color = Color.argb((alpha * 255f).toInt(), r, g, b)
+            canvas.drawRoundRect(barRect, barHeightPx * 0.5f, barHeightPx * 0.5f, fillPaint)
+        }
+    }
+
+    /**
+     * 5. BEND JUMP (GRABBED CENTER):
+     * Grabs the bar's center and leaps directly to the target tab with real elastic bending physics
+     * and damped-spring oscillation on both takeoff and landing.
+     */
+    private fun drawBendJumpBar(canvas: Canvas, p: Float, barCy: Float, solid: Int) {
+        val fCx = (fromLeft + fromRight) * 0.5f
+        val tCx = (toLeft + toRight) * 0.5f
+        val fHalfW = ((fromRight - fromLeft) * 0.5f).coerceAtLeast(8f * density)
+        val tHalfW = ((toRight - toLeft) * 0.5f).coerceAtLeast(8f * density)
+        val travel = tCx - fCx
+        val dir = if (travel >= 0f) 1f else -1f
+
+        // Center spring motion: slight launch recoil + underdamped landing settle
+        val launchKick = if (p < 0.30f) {
+            val u = p / 0.30f
+            -(exp(-8.5 * u * 0.5) * sin(u * PI * 2.0)).toFloat() * 0.08f
+        } else 0f
+
+        val tMain = p * 0.58
+        val decayMain = exp(-7.2 * tMain)
+        val springStep = (1.0 - decayMain * (cos(18.0 * tMain) + (7.2 / 18.0) * sin(18.0 * tMain))).toFloat()
+        val smoothP = (p * p * (3f - 2f * p))
+        // Blend smooth travel with spring overshoot at the end
+        val centerFrac = (smoothP * 0.55f + springStep * 0.45f + launchKick).coerceIn(-0.10f, 1.12f)
+
+        val centerX = fCx + travel * centerFrac
+
+        // Jump height scales subtly with distance so far jumps clear the icons gracefully
+        val distDp = (abs(travel) / density).coerceIn(36f, 260f)
+        val maxJumpH = (12f + (distDp / 260f) * 14f) * density
+
+        // Vertical arc for the grabbed center (lifts early, lands around p = 0.78, then spring-bounces)
+        val flightP = (p / 0.78f).coerceIn(0f, 1f)
+        val arcY = sin(flightP * PI).toFloat()
+        val startSpringY = if (p < 0.25f) {
+            val u = p / 0.25f
+            (exp(-7.0 * u * 0.5) * sin(u * PI * 2.2)).toFloat() * 2.6f * density
+        } else 0f
+        val endSpringY = if (p > 0.74f) {
+            val v = (p - 0.74f) / 0.26f
+            val tv = v * 0.52
+            (exp(-7.5 * tv) * sin(tv * 26.0)).toFloat() * 3.8f * density
+        } else 0f
+
+        val centerY = barCy - arcY * maxJumpH + startSpringY + endSpringY
+
+        // Ends lag behind the grabbed center both horizontally and vertically -> genuine elastic bend!
+        val lagP = ((p - 0.09f) / 0.91f).coerceIn(0f, 1f)
+        val endSmooth = lagP * lagP * (3f - 2f * lagP)
+        val endCenterX = fCx + travel * (endSmooth * 0.82f + centerFrac * 0.18f)
+
+        // Dynamic bend amount:
+        // - During takeoff/ascent: center is pulled UP, so ends droop DOWN (+bendY)
+        // - During descent/landing: center lands FIRST, so ends whip UP (-bendY) and ring with damped spring
+        val ascentDroop = sin(flightP * PI).toFloat() * (1f - flightP * 1.15f) * (10.5f * density)
+        val landingWhip = if (p > 0.62f) {
+            val v = (p - 0.62f) / 0.38f
+            val tv = v * 0.55
+            -(exp(-6.8 * tv) * sin(tv * 24.0)).toFloat() * (7.2f * density)
+        } else 0f
+        val endBendY = ascentDroop + landingWhip
+
+        val curHalfW = (fHalfW + (tHalfW - fHalfW) * smoothP) * (1f - 0.16f * arcY)
+        // Trailing end lags slightly more horizontally than leading end for aerodynamic whip feel
+        val horizLag = dir * (4.5f * density) * arcY
+        val leftX = endCenterX - curHalfW - horizLag * (if (dir > 0f) 1f else 0.35f)
+        val rightX = endCenterX + curHalfW - horizLag * (if (dir > 0f) 0.35f else 1f)
+        val leftY = (centerY + endBendY).coerceAtMost(barCy + 2.5f * density)
+        val rightY = (centerY + endBendY).coerceAtMost(barCy + 2.5f * density)
+
+        // Compute quadratic Bezier control point so the curve passes EXACTLY through (centerX, centerY) at t=0.5
+        val ctrlX = 2f * centerX - 0.5f * (leftX + rightX)
+        val ctrlY = 2f * centerY - 0.5f * (leftY + rightY)
+
+        strokePaint.color = solid
+        strokePaint.strokeWidth = barHeightPx * (1f + 0.10f * arcY)
+        path.rewind()
+        path.moveTo(leftX, leftY)
+        path.quadTo(ctrlX, ctrlY, rightX, rightY)
+        canvas.drawPath(path, strokePaint)
     }
 }

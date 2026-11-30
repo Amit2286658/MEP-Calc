@@ -564,7 +564,7 @@ internal fun MathWorkspaceFragment.showFrostedBytecodeDisasmModal(initialFn: Str
             setColor(inputBg)
             setStroke(1, strokeColor)
         }
-    }
+    }.also { MetaballEffects.attachMetaballEdge(it, edgeHeightDp = 24f) }
     val tvDisasm = TextView(ctx).apply {
         text = "Select a function above or tap 'Analyze'..."
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)

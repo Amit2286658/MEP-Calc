@@ -267,6 +267,7 @@ class FunctionCatalogFragment : Fragment() {
         val catAdapter = CatalogAdapter(density, dark)
         adapter = catAdapter
         rv.adapter = catAdapter
+        MetaballEffects.attachMetaballEdge(rv, edgeHeightDp = 28f)
         recyclerView = rv
         root.addView(rv)
 
@@ -452,7 +453,16 @@ class FunctionCatalogFragment : Fragment() {
             setOnClickListener { dismissFunctionSearch() }
         }
 
-        val frostView = createFrostedBackdropWithDisplayCutout(act, rootFrame, dp)
+        val useLiveSearchBlur = Frost.isLiveBlurSupported()
+        val frostView: ImageView? = if (!useLiveSearchBlur) {
+            Frost.frozenBackdrop(rootFrame, downscale = 6, radius = 8)?.let { bmp ->
+                ImageView(act).apply {
+                    setImageBitmap(bmp)
+                    scaleType = ImageView.ScaleType.FIT_XY
+                    alpha = 0f
+                }
+            }
+        } else null
         if (frostView != null) {
             overlay.addView(
                 frostView,
@@ -462,6 +472,17 @@ class FunctionCatalogFragment : Fragment() {
                 )
             )
         }
+        val searchScrim = View(act).apply {
+            setBackgroundColor(Color.parseColor(if (dark) "#7A101418" else "#66EAEFF5"))
+            alpha = 0f
+        }
+        overlay.addView(
+            searchScrim,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
 
         // 1. Expanding Search Bar Card (covers full horizontal space over Filter + Lens + Keypad buttons)
         val searchBarCard = LinearLayout(act).apply {
@@ -602,6 +623,7 @@ class FunctionCatalogFragment : Fragment() {
             )
         }
         suggScroll.addView(suggListContainer)
+        MetaballEffects.attachMetaballEdge(suggScroll, edgeHeightDp = 24f)
         suggestionsPanel.addView(suggScroll)
 
         overlay.addView(
@@ -955,7 +977,14 @@ class FunctionCatalogFragment : Fragment() {
                     suggestionsPanel.alpha = (f / 0.24f).coerceIn(0f, 1f)
                     suggestionsPanel.translationY = (-10f * density) * (1f - f)
 
-                    frostView?.alpha = 0.92f * (f / 0.28f).coerceIn(0f, 1f)
+                    val bf = (f / 0.35f).coerceIn(0f, 1f)
+                    val easedB = 1f - (1f - bf) * (1f - bf)
+                    searchScrim.alpha = easedB
+                    if (useLiveSearchBlur) {
+                        act.setCalculatorLiveBlur(14f * density * easedB)
+                    } else {
+                        frostView?.alpha = 0.92f * easedB
+                    }
                 }
                 addListener(object : AnimatorListenerAdapter() {
                     override fun onAnimationEnd(animation: Animator) {
@@ -1021,6 +1050,23 @@ class FunctionCatalogFragment : Fragment() {
         val barCard = overlay.getChildAt(overlay.childCount - 1)
         val suggCard = if (overlay.childCount >= 2) overlay.getChildAt(overlay.childCount - 2) else null
 
+        val actMain = activity as? MainActivity
+        val density = resources.displayMetrics.density
+        if (actMain != null && Frost.isLiveBlurSupported()) {
+            ValueAnimator.ofFloat(1f, 0f).apply {
+                duration = 180L
+                interpolator = AccelerateInterpolator(0.85f)
+                addUpdateListener { a ->
+                    actMain.setCalculatorLiveBlur(14f * density * (a.animatedValue as Float))
+                }
+                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: Animator) {
+                        actMain.clearCalculatorLiveBlur()
+                    }
+                })
+                start()
+            }
+        }
         for (i in 0 until (overlay.childCount - 2).coerceAtLeast(0)) {
             overlay.getChildAt(i)?.animate()?.alpha(0f)?.setDuration(180L)?.start()
         }
@@ -1952,7 +1998,7 @@ class FunctionCatalogFragment : Fragment() {
     }
 
     override fun onDestroyView() {
-        Frost.clearLiveBlur((activity as? MainActivity)?.binding?.winterFrostView)
+        (activity as? MainActivity)?.clearCalculatorLiveBlur()
         wobbleAnimators.forEach { it.cancel() }
         wobbleAnimators.clear()
         filterListAnimators.forEach { it.cancel() }

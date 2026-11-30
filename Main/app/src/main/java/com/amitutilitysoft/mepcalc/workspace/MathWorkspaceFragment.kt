@@ -771,7 +771,7 @@ class MathWorkspaceFragment : Fragment() {
                     0,
                     1f
                 )
-            }
+            }.also { MetaballEffects.attachMetaballEdge(it, edgeHeightDp = 24f) }
             drawerFileListContainer = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = ViewGroup.LayoutParams(

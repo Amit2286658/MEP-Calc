@@ -556,10 +556,8 @@ class CurrencyFragment : Fragment() {
         // Scroll in compact viewports (phone landscape) so the results card is never clipped.
         val scroll = ScrollView(ctx).apply {
             overScrollMode = View.OVER_SCROLL_NEVER
-            isVerticalFadingEdgeEnabled = true
-            setFadingEdgeLength(dp(22f))
             addView(content)
-        }
+        }.also { MetaballEffects.attachMetaballEdge(it, edgeHeightDp = 26f) }
 
         val column = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -1456,7 +1454,7 @@ class CurrencyFragment : Fragment() {
                 0,
                 1f
             )
-        }
+        }.also { MetaballEffects.attachMetaballEdge(it, edgeHeightDp = 28f) }
 
         val pickerAdapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             override fun getItemCount(): Int = filtered.size
@@ -1741,7 +1739,7 @@ class CurrencyFragment : Fragment() {
                 0,
                 1f
             )
-        }
+        }.also { MetaballEffects.attachMetaballEdge(it, edgeHeightDp = 28f) }
         rv.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             override fun getItemCount(): Int = years.size
 
@@ -1944,7 +1942,7 @@ class CurrencyFragment : Fragment() {
                 0,
                 1f
             )
-        }
+        }.also { MetaballEffects.attachMetaballEdge(it, edgeHeightDp = 28f) }
         rv.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             override fun getItemCount(): Int = months.size
 

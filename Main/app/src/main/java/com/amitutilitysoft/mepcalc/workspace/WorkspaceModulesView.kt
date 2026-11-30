@@ -364,7 +364,7 @@ internal fun MathWorkspaceFragment.buildModulesSection(
                     0,
                     1f
                 ).apply { bottomMargin = dp(6f) }
-            }
+            }.also { MetaballEffects.attachMetaballEdge(it, edgeHeightDp = 24f) }
             val outStack = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = ViewGroup.LayoutParams(

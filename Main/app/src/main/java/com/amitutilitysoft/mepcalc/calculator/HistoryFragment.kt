@@ -64,12 +64,10 @@ class HistoryFragment : Fragment() {
 
         val scroll = ScrollView(requireContext()).apply {
             overScrollMode = View.OVER_SCROLL_NEVER
-            isVerticalFadingEdgeEnabled = true
-            setFadingEdgeLength(dp(22))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
             )
-        }
+        }.also { MetaballEffects.attachMetaballEdge(it, edgeHeightDp = 28f) }
         itemsLayout = LinearLayout(requireContext()).apply {
             orientation = LinearLayout.VERTICAL
         }

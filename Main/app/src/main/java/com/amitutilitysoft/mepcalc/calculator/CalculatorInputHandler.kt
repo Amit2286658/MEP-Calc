@@ -102,6 +102,7 @@ fun MainActivity.onKeyClicked(label: String) {
                 animateDisplayTextSwap(binding.tvSecondaryDisplay, "0.0")
             } else {
                 binding.tvSecondaryDisplay.text = "0.0"
+                binding.tvSecondaryDisplay.alpha = 1f
             }
             (fragmentAt(5) as? CurrencyFragment)?.updatePreviewAndRate()
             return
@@ -380,77 +381,23 @@ internal fun MainActivity.evaluateCurrent() {
 }
 
 /**
- * Simultaneous cross-slide + cross-fade for display text updates (`=` answer and `AC` clear):
- * a transient ghost copy of the old text slides out to the left while fading out, at the exact
- * same time the new text slides in from the right while fading in.
+ * Liquid metaball / gooey text morph for display text updates (`=` answer and `AC` clear):
+ * old glyphs melt into a cohesive blob and resolve smoothly into the new text.
  */
 internal fun MainActivity.animateDisplayTextSwap(
     target: TextView,
     newText: String,
     onAfterTextSet: (() -> Unit)? = null
 ) {
-    val oldText = target.text?.toString().orEmpty()
-    val overlayHost = binding.rootFrame
-    val density = resources.displayMetrics.density
-    val slidePx = 32f * density
-
     displayPulseAnimators.removeAll { (v, a) -> if (v === target) { a.cancel(); true } else false }
-    target.animate().cancel()
-
-    if (target.width > 0 && target.height > 0 && oldText.isNotEmpty() && oldText != newText) {
-        val targetLoc = IntArray(2)
-        val hostLoc = IntArray(2)
-        target.getLocationInWindow(targetLoc)
-        overlayHost.getLocationInWindow(hostLoc)
-        val leftInHost = targetLoc[0] - hostLoc[0]
-        val topInHost = targetLoc[1] - hostLoc[1]
-
-        val ghost = TextView(this).apply {
-            text = oldText
-            setTextSize(TypedValue.COMPLEX_UNIT_PX, target.textSize)
-            typeface = target.typeface
-            setTextColor(target.currentTextColor)
-            gravity = target.gravity
-            textAlignment = target.textAlignment
-            includeFontPadding = target.includeFontPadding
-            fontFeatureSettings = target.fontFeatureSettings
-            maxLines = target.maxLines
-            setHorizontallyScrolling(true)
-            setPadding(target.paddingLeft, target.paddingTop, target.paddingRight, target.paddingBottom)
-            isClickable = false
-            isFocusable = false
-            alpha = target.alpha
-            layoutParams = FrameLayout.LayoutParams(target.width, target.height).apply {
-                leftMargin = leftInHost
-                topMargin = topInHost
-            }
-        }
-        overlayHost.addView(ghost)
-        if (target.scrollX != 0) {
-            ghost.scrollTo(target.scrollX, 0)
-        }
-        ghost.animate()
-            .translationX(-slidePx)
-            .alpha(0f)
-            .setDuration(220L)
-            .setInterpolator(DecelerateInterpolator(1.6f))
-            .withEndAction { overlayHost.removeView(ghost) }
-            .start()
-    }
-
-    target.text = newText
-    onAfterTextSet?.invoke()
-    target.translationX = slidePx
-    target.translationY = 0f
-    target.scaleX = 1f
-    target.scaleY = 1f
-    target.alpha = 0f
-    target.animate()
-        .translationX(0f)
-        .alpha(1f)
-        .setDuration(240L)
-        .setInterpolator(DecelerateInterpolator(1.8f))
-        .start()
+    MetaballEffects.animateGooeyTextMorph(
+        context = this,
+        overlayHost = binding.rootFrame,
+        target = target,
+        newText = newText,
+        durationMs = 440L,
+        onAfterTextSet = onAfterTextSet
+    )
 }
 
 internal fun MainActivity.displaySpringPulse(view: View, bump: Float) {

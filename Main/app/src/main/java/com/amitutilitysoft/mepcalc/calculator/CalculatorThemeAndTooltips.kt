@@ -92,8 +92,6 @@ internal fun MainActivity.applyThemeColors(dark: Boolean) {
         darkStyle = darkAtmo,
         accent = Color.parseColor(accentColor)
     )
-    val tabBarStyle = TabBarAnimStyle.fromKey(prefs.getString("tab_bar_anim_mode", TabBarAnimStyle.AUTO.key))
-    binding.tabWaterDrop.setAnimationStyle(tabBarStyle)
     binding.displaySection.background = DisplayAmbientWashDrawable(
         accentColor = Color.parseColor(accentColor),
         isDark = dark

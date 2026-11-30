@@ -327,7 +327,7 @@ internal fun MathCodeEditText.ensureSuggestionPopupCreated(): PopupWindow {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
-        }
+        }.also { MetaballEffects.attachMetaballEdge(it, edgeHeightDp = 24f) }
         val listCol = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = ViewGroup.LayoutParams(
@@ -763,7 +763,7 @@ internal fun MathCodeEditText.showSuggestionDocPopup(anchorRow: View, item: Math
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         )
-    }
+    }.also { MetaballEffects.attachMetaballEdge(it, edgeHeightDp = 24f) }
     val docScrollInner = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         layoutParams = ViewGroup.LayoutParams(
