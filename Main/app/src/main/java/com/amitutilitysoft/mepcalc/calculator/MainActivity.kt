@@ -667,6 +667,7 @@ class MainActivity : AppCompatActivity() {
             override fun onPageScrollStateChanged(state: Int) {
                 if (state == ViewPager2.SCROLL_STATE_DRAGGING) {
                     tabChangeFromUserSwipe = true
+                    binding.tabWaterDrop.onSwipeStarted()
                 } else if (state == ViewPager2.SCROLL_STATE_IDLE) {
                     val wasSwipe = tabChangeFromUserSwipe
                     tabChangeFromUserSwipe = false
@@ -678,10 +679,11 @@ class MainActivity : AppCompatActivity() {
                         )
                         val activeTab = tabs.getOrNull(selectedTabIndex)
                         if (activeTab != null && activeTab.width > 0) {
+                            val insetPx = 5f * resources.displayMetrics.density
                             val accentInt = Color.parseColor(if (isDarkMode) "#26B8C4" else "#E0867A")
                             binding.tabWaterDrop.playSettleSpring(
-                                activeTab.left + activeTab.width / 2f,
-                                activeTab.height / 2f,
+                                activeTab.left + insetPx,
+                                activeTab.right - insetPx,
                                 accentInt
                             )
                         }
@@ -731,22 +733,12 @@ class MainActivity : AppCompatActivity() {
         val interpRight = startRight + (endRight - startRight) * offset + stretchPx * 0.5f
         val targetWidth = (interpRight - interpLeft).toInt().coerceAtLeast((16f * density).toInt())
 
-        val ind = binding.slidingTabIndicator
-        val lp = ind.layoutParams
-        if (lp != null && lp.width != targetWidth) {
-            lp.width = targetWidth
-            ind.layoutParams = lp
-        }
+        binding.slidingTabIndicator.visibility = View.INVISIBLE
         lastSlidingIndicatorX = interpLeft
-        ind.translationX = lastSlidingIndicatorX + binding.tabBarRow.translationX
 
-        // Water-drop color transfer during continuous swipe between adjacent tabs
         val accentInt = Color.parseColor(if (isDarkMode) "#26B8C4" else "#E0867A")
         val inactiveInt = Color.parseColor(if (isDarkMode) "#D6E2EC" else "#33424E")
-        val cy = curTab.height / 2f
-        val curCx = curTab.left + curTab.width / 2f
-        val nextCx = nextTab.left + nextTab.width / 2f
-        binding.tabWaterDrop.updateSwipeStream(curCx, nextCx, offset, cy, accentInt)
+        binding.tabWaterDrop.updateSwipeBar(startLeft, startRight, endLeft, endRight, offset, accentInt)
 
         if (offset > 0.01f && offset < 0.99f && idx != (idx + 1).coerceAtMost(tabs.lastIndex)) {
             val tabIcons = listOf(
@@ -754,9 +746,8 @@ class MainActivity : AppCompatActivity() {
                 binding.ivTabTrig, binding.ivTabFx, binding.ivTabCurrency, binding.ivTabCatalog
             )
             val evaluator = ArgbEvaluator()
-            val activeIconCol = Color.WHITE
-            val curCol = evaluator.evaluate(offset, activeIconCol, inactiveInt) as Int
-            val nextCol = evaluator.evaluate(offset, inactiveInt, activeIconCol) as Int
+            val curCol = evaluator.evaluate(offset, accentInt, inactiveInt) as Int
+            val nextCol = evaluator.evaluate(offset, inactiveInt, accentInt) as Int
             tabIcons[idx].setColorFilter(curCol)
             tabIcons[idx].alpha = 1f - 0.42f * offset
             tabIcons[idx + 1].setColorFilter(nextCol)

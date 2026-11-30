@@ -409,7 +409,56 @@ fun MainActivity.showAboutInfoWindow() {
         darkRow.addView(chip)
     }
     atmoBox.addView(darkRow)
+
+    var selTabAnim = TabBarAnimStyle.fromKey(prefs.getString("tab_bar_anim_mode", TabBarAnimStyle.AUTO.key))
+    val tabAnimChips = mutableListOf<Pair<TabBarAnimStyle, TextView>>()
+    fun refreshTabAnimChips() {
+        tabAnimChips.forEach { (style, tv) -> styleChoiceChip(tv, style == selTabAnim, true) }
+    }
+    atmoBox.addView(TextView(this).apply {
+        text = "Tab bar transition"
+        textSize = 11f
+        setTextColor(secondaryText)
+        setTypeface(typeface, Typeface.BOLD)
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(8f); bottomMargin = dp(4f) }
+    })
+    val tabAnimRow = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+    }
+    TabBarAnimStyle.values().forEachIndexed { idx, style ->
+        val chip = TextView(this).apply {
+            text = style.label
+            textSize = 10.5f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(dp(4f), dp(6f), dp(4f), dp(6f))
+            isClickable = true
+            isFocusable = true
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                if (idx > 0) marginStart = dp(4f)
+            }
+            setOnClickListener {
+                selTabAnim = style
+                prefs.edit().putString("tab_bar_anim_mode", style.key).apply()
+                binding.tabWaterDrop.setAnimationStyle(style)
+                refreshTabAnimChips()
+            }
+        }
+        tabAnimChips.add(style to chip)
+        tabAnimRow.addView(chip)
+    }
+    atmoBox.addView(tabAnimRow)
     refreshAtmoControls()
+    refreshTabAnimChips()
     scrollContent.addView(atmoBox)
 
     // Section A: Highlights box

@@ -92,6 +92,8 @@ internal fun MainActivity.applyThemeColors(dark: Boolean) {
         darkStyle = darkAtmo,
         accent = Color.parseColor(accentColor)
     )
+    val tabBarStyle = TabBarAnimStyle.fromKey(prefs.getString("tab_bar_anim_mode", TabBarAnimStyle.AUTO.key))
+    binding.tabWaterDrop.setAnimationStyle(tabBarStyle)
     binding.displaySection.background = DisplayAmbientWashDrawable(
         accentColor = Color.parseColor(accentColor),
         isDark = dark
@@ -216,53 +218,49 @@ internal fun MainActivity.updateTabIndicators(
                 icon.alpha = 0.55f
             }
         }
-        val fromCx = fromTab.left + fromTab.width / 2f
-        val toCx = toTab.left + toTab.width / 2f
-        val cy = toTab.height / 2f
+        val insetPx = 5f * density
         val evaluator = ArgbEvaluator()
         if (fromTab.width > 0 && toTab.width > 0) {
             val isNeighbour = kotlin.math.abs(selectedTabIndex - prevIndex) == 1
-            val activeIconCol = Color.WHITE
-            binding.tabWaterDrop.launchTapStream(fromCx, toCx, cy, accentInt, isNeighbour) { p ->
-                fromIcon.setColorFilter(evaluator.evaluate(p, activeIconCol, inactiveInt) as Int)
+            binding.tabWaterDrop.launchTapBar(
+                fromTab.left + insetPx, fromTab.right - insetPx,
+                toTab.left + insetPx, toTab.right - insetPx,
+                accentInt, isNeighbour
+            ) { p ->
+                fromIcon.setColorFilter(evaluator.evaluate(p, accentInt, inactiveInt) as Int)
                 fromIcon.alpha = 1f - 0.42f * p
-                toIcon.setColorFilter(evaluator.evaluate(p, inactiveInt, activeIconCol) as Int)
+                toIcon.setColorFilter(evaluator.evaluate(p, inactiveInt, accentInt) as Int)
                 toIcon.alpha = 0.58f + 0.42f * p
             }
         } else {
             fromIcon.setColorFilter(inactiveInt); fromIcon.alpha = 0.58f
-            toIcon.setColorFilter(Color.WHITE); toIcon.alpha = 1f
+            toIcon.setColorFilter(accentInt); toIcon.alpha = 1f
         }
     } else {
         tabIcons.forEachIndexed { idx, icon ->
             val isActive = (idx == selectedTabIndex)
-            icon.setColorFilter(if (isActive) Color.WHITE else inactiveInt)
+            icon.setColorFilter(if (isActive) accentInt else inactiveInt)
             icon.alpha = if (isActive) 1f else 0.58f
         }
         binding.tabBarRow.post {
             val activeTab = tabs.getOrNull(selectedTabIndex) ?: return@post
             if (activeTab.width > 0) {
-                binding.tabWaterDrop.snapTo(
-                    activeTab.left + activeTab.width / 2f,
-                    activeTab.height / 2f,
+                val insetPx = 5f * density
+                binding.tabWaterDrop.snapToBar(
+                    activeTab.left + insetPx,
+                    activeTab.right - insetPx,
                     accentInt
                 )
             }
         }
     }
 
-    // Legacy per-tab bars stay hidden; the shared slidingTabIndicator pill glides smoothly
-    // with ViewPager2.onPageScrolled().
     indicators.forEach { view ->
         view.visibility = View.INVISIBLE
         view.translationX = 0f
         view.scaleX = 1f
     }
-    binding.slidingTabIndicator.background = GradientDrawable().apply {
-        shape = GradientDrawable.RECTANGLE
-        cornerRadius = 2f * density
-        setColor(Color.parseColor(accentColor))
-    }
+    binding.slidingTabIndicator.visibility = View.INVISIBLE
     if (!animate) {
         binding.tabBarRow.post { updateSlidingTabIndicator(selectedTabIndex, 0f) }
     }
