@@ -1362,13 +1362,13 @@ class FunctionCatalogFragment : Fragment() {
         val activePal = act.currentThemePalette(dark)
         val strokeColInt = activePal.accent
 
-        fun makeKey(label: String, isAccent: Boolean, widthDp: Float, onClick: () -> Unit): NeumorphicKeyView {
+        fun makeKey(label: String, role: KeyRole, widthDp: Float, onClick: () -> Unit): NeumorphicKeyView {
             val key = NeumorphicKeyView(act)
             key.text = label
-            key.textSize = if (label.length > 1) 13f else 15f
+            key.textSize = if (label.length > 1) 12.5f else 15f
             key.cornerRadiusDp = 8.5f
             key.shadowPadDp = 2.0f
-            key.isAccentKey = isAccent
+            key.keyRole = role
             key.isDarkThemeMode = dark
             key.themePalette = activePal
             key.layoutParams = LinearLayout.LayoutParams(dp(widthDp), dp(40f)).apply {
@@ -1406,20 +1406,29 @@ class FunctionCatalogFragment : Fragment() {
         }
 
         val rowsGrid = listOf(
-            listOf("1" to false, "2" to false, "3" to false),
-            listOf("4" to false, "5" to false, "6" to false),
-            listOf("7" to false, "8" to false, "9" to false),
-            listOf("( )" to false, "," to false, "." to false)
+            listOf("7", "8", "9", "⌫"),
+            listOf("4", "5", "6", "( )"),
+            listOf("1", "2", "3", ","),
+            listOf("0", ".", "AC", "=")
         )
-        for (row in rowsGrid) {
+        rowsGrid.forEachIndexed { rowIdx, row ->
             val rowLayout = LinearLayout(act).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
             }
-            for ((label, accent) in row) {
-                rowLayout.addView(makeKey(label, accent, 50f) {
+            for (label in row) {
+                val role = when (label) {
+                    "=" -> KeyRole.PRIMARY_EQUALS
+                    "⌫", "( )", "AC" -> KeyRole.UTILITY
+                    else -> KeyRole.DIGIT
+                }
+                rowLayout.addView(makeKey(label, role, 46f) {
                     when (label) {
                         "( )" -> act.onSmartBracketClicked()
+                        "=" -> {
+                            act.onKeyClicked("=")
+                            dismissHelperPad()
+                        }
                         else -> act.onKeyClicked(label)
                     }
                 })
@@ -1429,25 +1438,9 @@ class FunctionCatalogFragment : Fragment() {
                 LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(2f) }
+                ).apply { if (rowIdx < rowsGrid.lastIndex) bottomMargin = dp(2f) }
             )
         }
-        panel.addView(
-            LinearLayout(act).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER
-                addView(makeKey("⌫", false, 50f) { act.onKeyClicked("⌫") })
-                addView(makeKey("0", false, 50f) { act.onKeyClicked("0") })
-                addView(makeKey("=", true, 50f) {
-                    act.onKeyClicked("=")
-                    dismissHelperPad()
-                })
-            },
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-        )
 
         val overlay = FrameLayout(act).apply {
             elevation = 48f * density

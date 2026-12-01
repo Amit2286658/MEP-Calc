@@ -365,10 +365,19 @@ internal fun MainActivity.evaluateCurrent() {
                     refreshHistoryUI()
                 }
                 currentSecondaryFormula = resultLine
-                // Keep the expression on the primary display; the evaluated answer now
-                // lives on the answer line (and in lastAnswer for the Ans key).
-                refreshPrimaryDisplay(pulse = false)
-                animateDisplayTextSwap(binding.tvSecondaryDisplay, "${outcome.value}$unitTag")
+                // Gooey-morph the primary expression text into the evaluated answer while
+                // keeping the answer line displaying the exact result value.
+                expressionText = outcome.value
+                cursorPos = expressionText.length
+                animateDisplayTextSwap(
+                    target = binding.tvPrimaryDisplay,
+                    newText = outcome.value,
+                    durationMs = 560L,
+                    forceAnimate = true
+                ) {
+                    binding.tvPrimaryDisplay.setCursorPosition(binding.tvPrimaryDisplay.text?.length ?: 0)
+                }
+                binding.tvSecondaryDisplay.text = "${outcome.value}$unitTag"
             } else {
                 val msg = outcome.error ?: "Unknown error"
                 val errLine = if (msg.length > 40) "⚠ ${msg.take(37)}…" else "Error: $msg"
@@ -387,6 +396,8 @@ internal fun MainActivity.evaluateCurrent() {
 internal fun MainActivity.animateDisplayTextSwap(
     target: TextView,
     newText: String,
+    durationMs: Long = 520L,
+    forceAnimate: Boolean = false,
     onAfterTextSet: (() -> Unit)? = null
 ) {
     displayPulseAnimators.removeAll { (v, a) -> if (v === target) { a.cancel(); true } else false }
@@ -395,7 +406,8 @@ internal fun MainActivity.animateDisplayTextSwap(
         overlayHost = binding.rootFrame,
         target = target,
         newText = newText,
-        durationMs = 440L,
+        durationMs = durationMs,
+        forceAnimate = forceAnimate,
         onAfterTextSet = onAfterTextSet
     )
 }

@@ -944,7 +944,7 @@ class WinterFrostView @JvmOverloads constructor(
             windPath.rewind()
             windPath.moveTo(startX, baseY)
             windPath.quadTo((startX + endX) * 0.5f, baseY - wave, endX, baseY + wave * 0.45f)
-            strokePaint.color = Color.argb((0.36f * fade * gain * 255f).toInt().coerceIn(0, 185), 108, 164, 198)
+            strokePaint.color = Color.argb((0.22f * fade * gain * 255f).toInt().coerceIn(0, 120), 108, 164, 198)
             canvas.drawPath(windPath, strokePaint)
         }
 
@@ -967,22 +967,22 @@ class WinterFrostView @JvmOverloads constructor(
             val rimBaseA: Float
             when (cl.depth) {
                 0 -> {
-                    bodyR = 196; bodyG = 216; bodyB = 234; bodyBaseA = 175f
-                    bandR = 176; bandG = 200; bandB = 222; bandBaseA = 165f
-                    strokeR = 152; strokeG = 182; strokeB = 208; strokeBaseA = 135f
-                    rimBaseA = 145f
+                    bodyR = 196; bodyG = 216; bodyB = 234; bodyBaseA = 62f
+                    bandR = 176; bandG = 200; bandB = 222; bandBaseA = 56f
+                    strokeR = 152; strokeG = 182; strokeB = 208; strokeBaseA = 54f
+                    rimBaseA = 68f
                 }
                 1 -> {
-                    bodyR = 174; bodyG = 202; bodyB = 226; bodyBaseA = 200f
-                    bandR = 150; bandG = 184; bandB = 212; bandBaseA = 190f
-                    strokeR = 126; strokeG = 164; strokeB = 196; strokeBaseA = 165f
-                    rimBaseA = 185f
+                    bodyR = 174; bodyG = 202; bodyB = 226; bodyBaseA = 78f
+                    bandR = 150; bandG = 184; bandB = 212; bandBaseA = 70f
+                    strokeR = 126; strokeG = 164; strokeB = 196; strokeBaseA = 68f
+                    rimBaseA = 88f
                 }
                 else -> {
-                    bodyR = 156; bodyG = 190; bodyB = 218; bodyBaseA = 215f
-                    bandR = 132; bandG = 170; bandB = 202; bandBaseA = 205f
-                    strokeR = 108; strokeG = 148; strokeB = 184; strokeBaseA = 185f
-                    rimBaseA = 205f
+                    bodyR = 156; bodyG = 190; bodyB = 218; bodyBaseA = 92f
+                    bandR = 132; bandG = 170; bandB = 202; bandBaseA = 82f
+                    strokeR = 108; strokeG = 148; strokeB = 184; strokeBaseA = 80f
+                    rimBaseA = 102f
                 }
             }
 

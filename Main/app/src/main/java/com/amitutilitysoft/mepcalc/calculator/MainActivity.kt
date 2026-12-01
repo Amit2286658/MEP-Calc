@@ -910,10 +910,19 @@ class MainActivity : AppCompatActivity() {
                     calculationHistory.add(0, resultLine)
                     refreshHistoryUI()
                     currentSecondaryFormula = resultLine
-                    // The typed amount stays on the primary display; the converted
-                    // answer goes to the answer line, exactly like the main = key.
-                    refreshPrimaryDisplay(pulse = false)
-                    animateDisplayTextSwap(binding.tvSecondaryDisplay, "${outcome.value} [${outcome.unit}]")
+                    // Gooey-morph the primary display into the converted value while keeping
+                    // the answer line showing the exact converted result with its currency unit.
+                    expressionText = outcome.value
+                    cursorPos = expressionText.length
+                    animateDisplayTextSwap(
+                        target = binding.tvPrimaryDisplay,
+                        newText = outcome.value,
+                        durationMs = 560L,
+                        forceAnimate = true
+                    ) {
+                        binding.tvPrimaryDisplay.setCursorPosition(binding.tvPrimaryDisplay.text?.length ?: 0)
+                    }
+                    binding.tvSecondaryDisplay.text = "${outcome.value} [${outcome.unit}]"
                 } else {
                     val msg = outcome.error ?: "Conversion error"
                     val errLine = if (msg.length > 40) "⚠ ${msg.take(37)}…" else "Error: $msg"

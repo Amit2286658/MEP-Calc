@@ -85,7 +85,10 @@ fun MainActivity.showAboutInfoWindow() {
     val strokeColor = Color.parseColor(if (dark) "#444444" else "#D5D5D5")
     val primaryText = Color.parseColor(if (dark) "#E8E8E8" else "#2A2A2A")
     val secondaryText = Color.parseColor(if (dark) "#9E9E9E" else "#606060")
-    var accentColor = currentThemePalette(dark).accent
+    val initialPalette = currentThemePalette(dark)
+    var accentColor = initialPalette.accent
+    val accentTextViews = mutableListOf<TextView>()
+    val dialogKeys = mutableListOf<NeumorphicKeyView>()
     val scrimColor = Color.parseColor(if (dark) "#96141414" else "#88E6E6E6")
 
     val useLiveBlur = Frost.isLiveBlurSupported()
@@ -177,7 +180,7 @@ fun MainActivity.showAboutInfoWindow() {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
         setTextColor(accentColor)
         setTypeface(typeface, Typeface.BOLD)
-    }
+    }.also { accentTextViews.add(it) }
     titleCol.addView(tvTitle)
     titleCol.addView(tvVersion)
 
@@ -188,12 +191,14 @@ fun MainActivity.showAboutInfoWindow() {
         shadowPadDp = 3f
         isAccentKey = true
         isDarkThemeMode = dark
+        themePalette = initialPalette
         contentDescription = "Close About Window"
         layoutParams = LinearLayout.LayoutParams(dp(36f), dp(36f))
         setOnClickListener {
             dismissAboutInfoWindow()
         }
     }
+    dialogKeys.add(btnCloseTop)
     headerRow.addView(titleCol)
     headerRow.addView(btnCloseTop)
     infoCard.addView(headerRow)
@@ -239,7 +244,7 @@ fun MainActivity.showAboutInfoWindow() {
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(accentColor)
             setPadding(0, 0, 0, dp(4f))
-        }
+        }.also { accentTextViews.add(it) }
     }
 
     val tvDesc = TextView(this).apply {
@@ -301,7 +306,10 @@ fun MainActivity.showAboutInfoWindow() {
     }
 
     fun refreshAtmoControls() {
-        accentColor = currentThemePalette(dark).accent
+        val pal = currentThemePalette(dark)
+        accentColor = pal.accent
+        accentTextViews.forEach { it.setTextColor(accentColor) }
+        dialogKeys.forEach { it.themePalette = pal }
         btnAtmoToggle.text = if (atmoEnabled) "ON" else "OFF"
         btnAtmoToggle.setTextColor(if (atmoEnabled) Color.WHITE else secondaryText)
         btnAtmoToggle.background = GradientDrawable().apply {
@@ -501,6 +509,8 @@ fun MainActivity.showAboutInfoWindow() {
             shadowPadDp = 2.2f
             isAccentKey = false
             isDarkThemeMode = dark
+            themePalette = currentThemePalette(dark)
+            dialogKeys.add(this)
             layoutParams = LinearLayout.LayoutParams(0, dp(32f), 1f).apply {
                 marginEnd = dp(3f)
             }
@@ -560,6 +570,8 @@ fun MainActivity.showAboutInfoWindow() {
         shadowPadDp = 3.5f
         isAccentKey = true
         isDarkThemeMode = dark
+        themePalette = currentThemePalette(dark)
+        dialogKeys.add(this)
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             dp(40f)

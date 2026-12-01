@@ -57,7 +57,8 @@ object MetaballEffects {
         overlayHost: FrameLayout,
         target: TextView,
         newText: String,
-        durationMs: Long = 440L,
+        durationMs: Long = 520L,
+        forceAnimate: Boolean = false,
         onAfterTextSet: (() -> Unit)? = null
     ) {
         val key = System.identityHashCode(target)
@@ -73,7 +74,7 @@ object MetaballEffects {
         target.text = newText
         onAfterTextSet?.invoke()
 
-        if (target.width <= 0 || target.height <= 0 || oldText.isEmpty() || oldText == newText) {
+        if (target.width <= 0 || target.height <= 0 || oldText.isEmpty() || (!forceAnimate && oldText == newText)) {
             target.alpha = 1f
             target.translationX = 0f
             target.translationY = 0f
@@ -83,7 +84,7 @@ object MetaballEffects {
         }
 
         val density = context.resources.displayMetrics.density
-        val padPx = (14f * density).toInt()
+        val padPx = (22f * density).toInt()
         val targetLoc = IntArray(2)
         val hostLoc = IntArray(2)
         target.getLocationInWindow(targetLoc)
@@ -146,7 +147,7 @@ object MetaballEffects {
             overlayHost.addView(container)
 
             target.alpha = 0f
-            val maxBlurPx = (9.5f * density).coerceIn(6f, 28f)
+            val maxBlurPx = (14f * density).coerceIn(9f, 36f)
             val thresholdMatrix = ColorMatrix()
 
             val anim = ValueAnimator.ofFloat(0f, 1f).apply {
@@ -173,9 +174,9 @@ object MetaballEffects {
                         else null
                     )
 
-                    // Alpha-threshold contrast snaps overlapping blurred glyphs into a crisp gooey blob
-                    val gain = 1f + 17f * env
-                    val offset = -(gain - 1f) * 108f
+                    // Alpha-threshold contrast snaps overlapping blurred glyphs into a solid liquid-ink blob
+                    val gain = 1f + 26f * env
+                    val offset = -(gain - 1f) * 84f
                     if (env > 0.04f) {
                         thresholdMatrix.set(
                             floatArrayOf(
@@ -291,10 +292,10 @@ object MetaballEffects {
             super.onDraw(canvas)
             val p = morphProgress * morphProgress * (3f - 2f * morphProgress)
             val env = sin(p * PI).toFloat()
-            val maxBlur = 8f * density
+            val maxBlur = 13f * density
 
-            val gain = 1f + 15f * env
-            val offset = -(gain - 1f) * 108f
+            val gain = 1f + 24f * env
+            val offset = -(gain - 1f) * 86f
             matrix.set(
                 floatArrayOf(
                     1f, 0f, 0f, 0f, 0f,

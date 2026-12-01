@@ -389,16 +389,37 @@ internal fun MainActivity.updateTabIndicators(
         val insetPx = 5f * density
         val evaluator = ArgbEvaluator()
         if (fromTab.width > 0 && toTab.width > 0) {
-            val isNeighbour = kotlin.math.abs(selectedTabIndex - prevIndex) == 1
-            binding.tabWaterDrop.launchTapBar(
-                fromTab.left + insetPx, fromTab.right - insetPx,
-                toTab.left + insetPx, toTab.right - insetPx,
-                accentInt, isNeighbour
-            ) { p ->
-                fromIcon.setColorFilter(evaluator.evaluate(p, accentInt, inactiveInt) as Int)
-                fromIcon.alpha = 1f - 0.42f * p
-                toIcon.setColorFilter(evaluator.evaluate(p, inactiveInt, accentInt) as Int)
-                toIcon.alpha = 0.58f + 0.42f * p
+            val stepDir = if (selectedTabIndex > prevIndex) 1 else -1
+            val stepIndices = mutableListOf<Int>()
+            var cur = prevIndex
+            stepIndices.add(cur)
+            while (cur != selectedTabIndex) {
+                cur += stepDir
+                stepIndices.add(cur)
+            }
+            val waypoints = stepIndices.map { idx ->
+                val t = tabs[idx]
+                (t.left + insetPx) to (t.right - insetPx)
+            }
+            binding.tabWaterDrop.launchSteppedTapBar(waypoints, accentInt) { hopIdx, p ->
+                val aIdx = stepIndices[hopIdx]
+                val bIdx = stepIndices[hopIdx + 1]
+                tabIcons.forEachIndexed { idx, icon ->
+                    when (idx) {
+                        aIdx -> {
+                            icon.setColorFilter(evaluator.evaluate(p, accentInt, inactiveInt) as Int)
+                            icon.alpha = 1f - 0.42f * p
+                        }
+                        bIdx -> {
+                            icon.setColorFilter(evaluator.evaluate(p, inactiveInt, accentInt) as Int)
+                            icon.alpha = 0.58f + 0.42f * p
+                        }
+                        else -> {
+                            icon.setColorFilter(inactiveInt)
+                            icon.alpha = 0.58f
+                        }
+                    }
+                }
             }
         } else {
             fromIcon.setColorFilter(inactiveInt); fromIcon.alpha = 0.58f

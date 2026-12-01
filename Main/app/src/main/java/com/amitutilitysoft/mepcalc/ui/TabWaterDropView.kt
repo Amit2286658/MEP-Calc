@@ -212,9 +212,75 @@ class TabWaterDropView @JvmOverloads constructor(
         }
     }
 
+
     /**
-     * Launches a direct jump animation from `[fLeft..fRight]` to `[tLeft..tRight]` on tab icon click
-     * (never passing through intermediate tabs on non-neighbour jumps).
+     * Sweeps the indicator bar sequentially through every intermediate tab waypoint
+     * `[waypoints[0] -> waypoints[1] -> ... -> waypoints.last()]` when a non-neighbouring
+     * tab icon is tapped, lighting up each icon as the bar passes through it.
+     */
+    fun launchSteppedTapBar(
+        waypoints: List<Pair<Float, Float>>,
+        color: Int,
+        onStepProgress: ((stepIndex: Int, stepProgress: Float) -> Unit)? = null
+    ) {
+        if (waypoints.size < 2) return
+        if (waypoints.size == 2) {
+            launchTapBar(
+                waypoints[0].first, waypoints[0].second,
+                waypoints[1].first, waypoints[1].second,
+                color,
+                isNeighbour = true
+            ) { p -> onStepProgress?.invoke(0, p) }
+            return
+        }
+
+        tapAnimator?.cancel()
+        settleAnimator?.cancel()
+        pickRandomStyleForNewTransition()
+        accentColor = color
+        isTransitioning = true
+        settleScaleX = 1f
+
+        val hopCount = waypoints.size - 1
+        val totalDur = (hopCount * 220L).coerceIn(380L, 820L)
+
+        tapAnimator = ValueAnimator.ofFloat(0f, hopCount.toFloat()).apply {
+            duration = totalDur
+            interpolator = LinearInterpolator()
+            addUpdateListener { anim ->
+                val v = (anim.animatedValue as Float).coerceIn(0f, hopCount.toFloat())
+                val hopIdx = v.toInt().coerceIn(0, hopCount - 1)
+                val hopP = (v - hopIdx).coerceIn(0f, 1f)
+                fromLeft = waypoints[hopIdx].first
+                fromRight = waypoints[hopIdx].second
+                toLeft = waypoints[hopIdx + 1].first
+                toRight = waypoints[hopIdx + 1].second
+                progress = hopP
+                onStepProgress?.invoke(hopIdx, hopP)
+                invalidate()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                private var cancelled = false
+                override fun onAnimationCancel(animation: Animator) {
+                    cancelled = true
+                }
+                override fun onAnimationEnd(animation: Animator) {
+                    if (animation === tapAnimator) tapAnimator = null
+                    if (cancelled) return
+                    val last = waypoints.last()
+                    restLeft = last.first
+                    restRight = last.second
+                    isTransitioning = false
+                    onStepProgress?.invoke(hopCount - 1, 1f)
+                    playSettleSpring(last.first, last.second, accentColor)
+                }
+            })
+            start()
+        }
+    }
+
+    /**
+     * Launches a direct single-hop animation from `[fLeft..fRight]` to `[tLeft..tRight]` on tab icon click.
      */
     fun launchTapBar(
         fLeft: Float, fRight: Float,
