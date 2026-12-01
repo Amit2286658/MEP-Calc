@@ -45,7 +45,9 @@ enum class LightAtmosphere(val key: String, val label: String) {
     WINDY_LEAVES("windy_leaves", "Windy Leaves"),
     SUNNY_FLARES("sunny_flares", "Sunny Flares"),
     CLOUDY("cloudy", "Cloudy"),
-    METABALLS("metaballs", "Liquid Blobs");
+    METABALLS("metaballs", "Liquid Blobs"),
+    LAKEVIEW("lakeview", "Lakeview"),
+    SKY_VIEW("sky_view", "Sky View");
 
     companion object {
         fun fromKey(key: String?): LightAtmosphere =
@@ -57,7 +59,9 @@ enum class DarkAtmosphere(val key: String, val label: String) {
     WINTER_SNOW("winter_snow", "Winter Night"),
     RAINING_NIGHT("raining_night", "Raining Night"),
     MOON_NIGHT("moon_night", "Moonlit Night"),
-    METABALLS("metaballs", "Liquid Blobs");
+    METABALLS("metaballs", "Liquid Blobs"),
+    LAKEVIEW("lakeview", "Lakeview"),
+    SKY_VIEW("sky_view", "Sky View");
 
     companion object {
         fun fromKey(key: String?): DarkAtmosphere =
@@ -393,6 +397,8 @@ class WinterFrostView @JvmOverloads constructor(
     private var running: Boolean = false
 
     private val density = resources.displayMetrics.density
+    private val lakeviewRenderer = LakeviewSceneRenderer(density)
+    private val skyViewRenderer = SkyViewSceneRenderer(density)
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -648,6 +654,8 @@ class WinterFrostView @JvmOverloads constructor(
                 }
                 DarkAtmosphere.MOON_NIGHT -> {}
                 DarkAtmosphere.METABALLS -> stepMetaballs(dt)
+                DarkAtmosphere.LAKEVIEW -> lakeviewRenderer.step(dt)
+                DarkAtmosphere.SKY_VIEW -> skyViewRenderer.step(dt)
             }
         } else {
             when (lightMode) {
@@ -678,6 +686,8 @@ class WinterFrostView @JvmOverloads constructor(
                 }
                 LightAtmosphere.METABALLS -> stepMetaballs(dt)
                 LightAtmosphere.CLOUDY -> stepClouds(dt)
+                LightAtmosphere.LAKEVIEW -> lakeviewRenderer.step(dt)
+                LightAtmosphere.SKY_VIEW -> skyViewRenderer.step(dt)
             }
         }
     }
@@ -724,7 +734,12 @@ class WinterFrostView @JvmOverloads constructor(
     }
 
     private fun drawSceneContent(canvas: Canvas, w: Float, h: Float, alphaBoost: Float) {
-        if (sheenPaint.shader != null) {
+        val isFullSkyScene = if (isDarkMode) {
+            darkMode == DarkAtmosphere.LAKEVIEW || darkMode == DarkAtmosphere.SKY_VIEW
+        } else {
+            lightMode == LightAtmosphere.LAKEVIEW || lightMode == LightAtmosphere.SKY_VIEW
+        }
+        if (!isFullSkyScene && sheenPaint.shader != null) {
             canvas.drawRect(0f, 0f, w, h * 0.48f, sheenPaint)
         }
         if (!isDarkMode && lightMode == LightAtmosphere.SUNNY_FLARES) {
@@ -737,6 +752,8 @@ class WinterFrostView @JvmOverloads constructor(
                 DarkAtmosphere.RAINING_NIGHT -> drawRainingNight(canvas, w, h, alphaBoost)
                 DarkAtmosphere.MOON_NIGHT -> drawMoonStarsAndMist(canvas, w, h, alphaBoost)
                 DarkAtmosphere.METABALLS -> drawSubdued(canvas, w, h) { drawMetaballs(canvas, w, h, alphaBoost) }
+                DarkAtmosphere.LAKEVIEW -> drawSubdued(canvas, w, h) { lakeviewRenderer.draw(canvas, w, h, elapsedSec, isDark = true, boost = alphaBoost) }
+                DarkAtmosphere.SKY_VIEW -> drawSubdued(canvas, w, h) { skyViewRenderer.draw(canvas, w, h, elapsedSec, isDark = true, boost = alphaBoost) }
             }
         } else {
             when (lightMode) {
@@ -744,6 +761,8 @@ class WinterFrostView @JvmOverloads constructor(
                 LightAtmosphere.SUNNY_FLARES -> drawSunnyFlareBlooms(canvas, w, h, alphaBoost)
                 LightAtmosphere.CLOUDY -> drawClouds(canvas, w, h, alphaBoost)
                 LightAtmosphere.METABALLS -> drawSubdued(canvas, w, h) { drawMetaballs(canvas, w, h, alphaBoost) }
+                LightAtmosphere.LAKEVIEW -> drawSubdued(canvas, w, h) { lakeviewRenderer.draw(canvas, w, h, elapsedSec, isDark = false, boost = alphaBoost) }
+                LightAtmosphere.SKY_VIEW -> drawSubdued(canvas, w, h) { skyViewRenderer.draw(canvas, w, h, elapsedSec, isDark = false, boost = alphaBoost) }
             }
         }
     }

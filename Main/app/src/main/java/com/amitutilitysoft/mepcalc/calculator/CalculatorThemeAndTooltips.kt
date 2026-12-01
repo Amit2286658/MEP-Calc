@@ -141,6 +141,32 @@ data class AtmospherePalette(
             digitText = c("#2E243E"), disabledText = c("#9D93AD")
         )
 
+        val LIGHT_LAKEVIEW = AtmospherePalette(
+            id = "l_lake",
+            displayBg = c("#EEF5F4"), sheetBg = c("#E3EFED"), pillBg = c("#DAE8E6"),
+            primaryText = c("#1E3333"), secondaryText = c("#5B7878"),
+            accent = c("#2B8A8E"), studioStroke = c("#B2D8D9"), inactiveTabIcon = c("#2B4646"),
+            keySurface = c("#E7F2F0"), keySurfacePressed = c("#DCEAE8"), keySurfaceDisabled = c("#D8E4E2"),
+            keyLightShadow = c("#FFFFFF"), keyDarkShadow = c("#BDD2CF"),
+            equalsBg = c("#2B8A8E"), equalsPressed = c("#217074"),
+            equalsLightShadow = c("#5FB7BB"), equalsDarkShadow = c("#1B5F62"),
+            operatorText = c("#247F83"), utilityText = c("#5A7575"),
+            digitText = c("#213838"), disabledText = c("#8FA6A6")
+        )
+
+        val LIGHT_SKY_VIEW = AtmospherePalette(
+            id = "l_sky",
+            displayBg = c("#EDF4FB"), sheetBg = c("#E3EEF8"), pillBg = c("#D9E7F4"),
+            primaryText = c("#1D2E42"), secondaryText = c("#5A728C"),
+            accent = c("#367EC2"), studioStroke = c("#B4D2EE"), inactiveTabIcon = c("#294059"),
+            keySurface = c("#E7F0F9"), keySurfacePressed = c("#DCE8F4"), keySurfaceDisabled = c("#D8E3EE"),
+            keyLightShadow = c("#FFFFFF"), keyDarkShadow = c("#BCCEE2"),
+            equalsBg = c("#3B84C8"), equalsPressed = c("#2C6FAF"),
+            equalsLightShadow = c("#72B0E8"), equalsDarkShadow = c("#245E96"),
+            operatorText = c("#2F76BA"), utilityText = c("#58708A"),
+            digitText = c("#203347"), disabledText = c("#8FA2B5")
+        )
+
         // --- Dark atmospheres ---
         val DARK_WINTER_SNOW = AtmospherePalette(
             id = "d_snow",
@@ -194,11 +220,39 @@ data class AtmospherePalette(
             digitText = c("#D7EAE4"), disabledText = c("#536B64")
         )
 
+        val DARK_LAKEVIEW = AtmospherePalette(
+            id = "d_lake",
+            displayBg = c("#121E24"), sheetBg = c("#18272F"), pillBg = c("#0E181D"),
+            primaryText = c("#E6F3F6"), secondaryText = c("#7F9DA6"),
+            accent = c("#2EC4B6"), studioStroke = c("#1E4A4B"), inactiveTabIcon = c("#CFE5EB"),
+            keySurface = c("#1B2C35"), keySurfacePressed = c("#16242C"), keySurfaceDisabled = c("#152128"),
+            keyLightShadow = c("#243A46"), keyDarkShadow = c("#0B1318"),
+            equalsBg = c("#209E93"), equalsPressed = c("#177F76"),
+            equalsLightShadow = c("#36BFB3"), equalsDarkShadow = c("#0B1318"),
+            operatorText = c("#3AD4C6"), utilityText = c("#84A3AC"),
+            digitText = c("#D6E8EE"), disabledText = c("#526870")
+        )
+
+        val DARK_SKY_VIEW = AtmospherePalette(
+            id = "d_sky",
+            displayBg = c("#121826"), sheetBg = c("#192133"), pillBg = c("#0E1320"),
+            primaryText = c("#E8EEF9"), secondaryText = c("#8394B2"),
+            accent = c("#60A5FA"), studioStroke = c("#284068"), inactiveTabIcon = c("#D2DEF2"),
+            keySurface = c("#1C2538"), keySurfacePressed = c("#171F30"), keySurfaceDisabled = c("#161D2B"),
+            keyLightShadow = c("#26334D"), keyDarkShadow = c("#0B0F1A"),
+            equalsBg = c("#3B82F6"), equalsPressed = c("#2563EB"),
+            equalsLightShadow = c("#60A5FA"), equalsDarkShadow = c("#0B0F1A"),
+            operatorText = c("#7BB6FF"), utilityText = c("#889AB8"),
+            digitText = c("#D8E2F2"), disabledText = c("#54627A")
+        )
+
         fun forLight(mode: LightAtmosphere): AtmospherePalette = when (mode) {
             LightAtmosphere.WINDY_LEAVES -> LIGHT_WINDY_LEAVES
             LightAtmosphere.SUNNY_FLARES -> LIGHT_SUNNY_FLARES
             LightAtmosphere.CLOUDY -> LIGHT_CLOUDY
             LightAtmosphere.METABALLS -> LIGHT_METABALLS
+            LightAtmosphere.LAKEVIEW -> LIGHT_LAKEVIEW
+            LightAtmosphere.SKY_VIEW -> LIGHT_SKY_VIEW
         }
 
         fun forDark(mode: DarkAtmosphere): AtmospherePalette = when (mode) {
@@ -206,6 +260,8 @@ data class AtmospherePalette(
             DarkAtmosphere.RAINING_NIGHT -> DARK_RAINING_NIGHT
             DarkAtmosphere.MOON_NIGHT -> DARK_MOON_NIGHT
             DarkAtmosphere.METABALLS -> DARK_METABALLS
+            DarkAtmosphere.LAKEVIEW -> DARK_LAKEVIEW
+            DarkAtmosphere.SKY_VIEW -> DARK_SKY_VIEW
         }
     }
 }
