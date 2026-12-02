@@ -208,6 +208,7 @@ class CurrencyFragment : Fragment() {
             shadowPadDp = 2.2f
             isAccentKey = false
             isDarkThemeMode = activity.isDarkMode
+            themePalette = activity.currentThemePalette(activity.isDarkMode)
             contentDescription = "Show numeric keypad"
             layoutParams = LinearLayout.LayoutParams(dp(42f), dp(32f)).apply {
                 marginStart = dp(6f)
@@ -253,6 +254,7 @@ class CurrencyFragment : Fragment() {
             keyRole = KeyRole.OPERATOR
             cornerRadiusDp = 12f
             isDarkThemeMode = activity.isDarkMode
+            themePalette = activity.currentThemePalette(activity.isDarkMode)
             layoutParams = LinearLayout.LayoutParams(dp(48f), dp(54f)).apply {
                 marginStart = dp(6f)
                 marginEnd = dp(6f)
@@ -500,6 +502,8 @@ class CurrencyFragment : Fragment() {
             cornerRadiusDp = 12f
             shadowPadDp = 3f
             isDarkThemeMode = activity.isDarkMode
+            themePalette = activity.currentThemePalette(activity.isDarkMode)
+            accentText = true
             contentDescription = "Insert an inflation-adjusted conversion at the cursor"
             layoutParams = LinearLayout.LayoutParams(
                 0,
@@ -532,6 +536,7 @@ class CurrencyFragment : Fragment() {
             cornerRadiusDp = 12f
             shadowPadDp = 3f
             isDarkThemeMode = activity.isDarkMode
+            themePalette = activity.currentThemePalette(activity.isDarkMode)
             contentDescription = "Evaluate the expression and record it to History"
             layoutParams = LinearLayout.LayoutParams(
                 dp(64f),
@@ -1217,9 +1222,10 @@ class CurrencyFragment : Fragment() {
 
     fun applyTheme(dark: Boolean) {
         val density = resources.displayMetrics.density
+        val pal = (activity as? MainActivity)?.currentThemePalette(dark)
         val primaryText = Color.parseColor(if (dark) "#E6EBF0" else "#333333")
         val secondaryText = Color.parseColor(if (dark) "#8B95A0" else "#666666")
-        val accentColor = (activity as? MainActivity)?.currentThemePalette(dark)?.accent ?: Color.parseColor(if (dark) "#13959B" else "#E58A7B")
+        val accentColor = pal?.accent ?: Color.parseColor(if (dark) "#13959B" else "#E58A7B")
         val cardBg = Color.parseColor(if (dark) "#2A2E32" else "#EAEAEA")
         val cardStroke = Color.parseColor(if (dark) "#34393F" else "#DCDCDC")
         val pillBg = Color.parseColor(if (dark) "#181A1C" else "#EFEFEF")
@@ -1296,10 +1302,14 @@ class CurrencyFragment : Fragment() {
 
         tvInsertLabel?.setTextColor(accentColor)
         btnInsert?.isDarkThemeMode = dark
+        btnInsert?.themePalette = pal
         btnEquals?.isDarkThemeMode = dark
+        btnEquals?.themePalette = pal
 
         btnSwap?.isDarkThemeMode = dark
+        btnSwap?.themePalette = pal
         btnKeypadToggle?.isDarkThemeMode = dark
+        btnKeypadToggle?.themePalette = pal
 
         // Re-colour the real-terms headline (positive/negative palette depends on theme).
         if (lastRealTermsKey != null && isAdded) {
@@ -1322,7 +1332,7 @@ class CurrencyFragment : Fragment() {
         val strokeColor = Color.parseColor(if (dark) "#34393F" else "#DCDCDC")
         val primaryText = Color.parseColor(if (dark) "#E6EBF0" else "#333333")
         val secondaryText = Color.parseColor(if (dark) "#8B95A0" else "#666666")
-        val accentColor = Color.parseColor(if (dark) "#13959B" else "#E58A7B")
+        val accentColor = act.currentThemePalette(dark).accent
 
         val useLiveBlur = Frost.isLiveBlurSupported()
         pickerLiveBlurActive = useLiveBlur
@@ -1666,7 +1676,7 @@ class CurrencyFragment : Fragment() {
         val strokeColor = Color.parseColor(if (dark) "#34393F" else "#DCDCDC")
         val primaryText = Color.parseColor(if (dark) "#E6EBF0" else "#333333")
         val secondaryText = Color.parseColor(if (dark) "#8B95A0" else "#666666")
-        val accentColor = Color.parseColor(if (dark) "#13959B" else "#E58A7B")
+        val accentColor = act.currentThemePalette(dark).accent
 
         val useLiveBlur = Frost.isLiveBlurSupported()
         pickerLiveBlurActive = useLiveBlur
@@ -1861,7 +1871,7 @@ class CurrencyFragment : Fragment() {
         val strokeColor = Color.parseColor(if (dark) "#34393F" else "#DCDCDC")
         val primaryText = Color.parseColor(if (dark) "#E6EBF0" else "#333333")
         val secondaryText = Color.parseColor(if (dark) "#8B95A0" else "#666666")
-        val accentColor = Color.parseColor(if (dark) "#13959B" else "#E58A7B")
+        val accentColor = act.currentThemePalette(dark).accent
 
         val useLiveBlur = Frost.isLiveBlurSupported()
         pickerLiveBlurActive = useLiveBlur
@@ -2117,8 +2127,9 @@ class CurrencyFragment : Fragment() {
         val density = resources.displayMetrics.density
         val dp = { v: Float -> (v * density).toInt() }
         val dark = act.isDarkMode
+        val pal = act.currentThemePalette(dark)
         val panelBg = Color.parseColor(if (dark) "#222528" else "#FFFFFF")
-        val strokeColor = Color.parseColor(if (dark) "#13959B" else "#E58A7B")
+        val strokeColor = pal.accent
 
         val panel = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
@@ -2143,6 +2154,7 @@ class CurrencyFragment : Fragment() {
                 cornerRadiusDp = 8.5f
                 shadowPadDp = 2.0f
                 isDarkThemeMode = dark
+                themePalette = pal
                 layoutParams = LinearLayout.LayoutParams(dp(widthDp), dp(40f)).apply {
                     marginStart = dp(2f)
                     marginEnd = dp(2f)
