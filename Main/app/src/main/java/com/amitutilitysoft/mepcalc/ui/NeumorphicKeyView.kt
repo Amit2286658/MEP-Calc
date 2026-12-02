@@ -87,6 +87,20 @@ class NeumorphicKeyView @JvmOverloads constructor(
             }
         }
 
+    /**
+     * When true the label is rendered in the palette's accent colour. Used for
+     * accent-labelled controls (e.g. the function-catalogue filter) that should
+     * track the active atmosphere accent rather than the operator tone.
+     */
+    var accentText: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                updateColors()
+                invalidate()
+            }
+        }
+
     var cornerRadiusDp: Float = 8f
         set(value) {
             if (field != value) {
@@ -197,6 +211,7 @@ class NeumorphicKeyView @JvmOverloads constructor(
         val darkShadow = if (keyRole == KeyRole.PRIMARY_EQUALS) pal.equalsDarkShadow else pal.keyDarkShadow
         val txtColor = when {
             !isEnabled -> pal.disabledText
+            accentText -> pal.accent
             keyRole == KeyRole.PRIMARY_EQUALS -> Color.WHITE
             keyRole == KeyRole.OPERATOR -> pal.operatorText
             keyRole == KeyRole.UTILITY -> pal.utilityText

@@ -66,6 +66,7 @@ class FunctionCatalogFragment : Fragment() {
     private var lastRenderedFilter: String = ""
     private var lastRenderedSearch: String = ""
     private var lastRenderedDark: Boolean? = null
+    private var lastRenderedPaletteId: String? = null
     private var lastRenderedItemsRef: List<CalculatorCatalogItem>? = null
 
     private var btnFilterDropdown: NeumorphicKeyView? = null
@@ -313,17 +314,22 @@ class FunctionCatalogFragment : Fragment() {
     }
 
     private fun updateTopButtonsAppearance(dark: Boolean) {
+        val pal = (activity as? MainActivity)?.currentThemePalette(dark)
         btnFilterDropdown?.apply {
             isDarkThemeMode = dark
+            themePalette = pal
             isAccentKey = true
+            accentText = true
             text = formatFilterButtonLabel()
         }
         btnSearchToggle?.apply {
             isDarkThemeMode = dark
+            themePalette = pal
             isAccentKey = (searchOverlay != null || activeSearchQuery.isNotBlank())
         }
         btnPadToggle?.apply {
             isDarkThemeMode = dark
+            themePalette = pal
             isAccentKey = (helperPadOverlay != null)
         }
     }
@@ -442,7 +448,6 @@ class FunctionCatalogFragment : Fragment() {
         val rowBgColor = Color.parseColor(if (dark) "#2C3038" else "#EAECEF")
         val actPalette = (activity as? MainActivity)?.currentThemePalette(dark)
         val strokeCol = actPalette?.accent ?: Color.parseColor(if (dark) "#13959B" else "#E58A7B")
-        val proj1RowBgColor = blendTint(rowBgColor, strokeCol, if (dark) 0.24f else 0.14f)
         val subStrokeCol = Color.parseColor(if (dark) "#3C4048" else "#D5D9E0")
         val primaryText = Color.parseColor(if (dark) "#ECEFF4" else "#24292F")
         val secondaryText = Color.parseColor(if (dark) "#9AA4B2" else "#57606A")
@@ -769,12 +774,11 @@ class FunctionCatalogFragment : Fragment() {
                 suggListContainer.addView(tvEmpty)
             } else {
                 matches.forEachIndexed { idx, item ->
-                    val isProj1 = (item.originGroup == "project1")
                     val rowDrawable = GradientDrawable().apply {
                         shape = GradientDrawable.RECTANGLE
                         cornerRadius = 9.5f * density
-                        setColor(if (isProj1) proj1RowBgColor else rowBgColor)
-                        setStroke(1, if (isProj1) strokeCol else subStrokeCol)
+                        setColor(rowBgColor)
+                        setStroke(1, subStrokeCol)
                     }
                     var isHoldActive = false
                     val rowCard = LinearLayout(act).apply {
@@ -828,7 +832,6 @@ class FunctionCatalogFragment : Fragment() {
                         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                     }
                     val badgeColor = when {
-                        item.originGroup == "project1" -> strokeCol
                         item.originGroup == "patch" -> if (dark) 0xFFDCDCAA.toInt() else 0xFF9A6700.toInt()
                         item.kind == "op" -> if (dark) 0xFFC586C0.toInt() else 0xFF8250DF.toInt()
                         else -> if (dark) 0xFF569CD6.toInt() else 0xFF0969DA.toInt()
@@ -1170,6 +1173,8 @@ class FunctionCatalogFragment : Fragment() {
                 shadowPadDp = 2.0f
                 isAccentKey = isSelected
                 isDarkThemeMode = dark
+                themePalette = act.currentThemePalette(dark)
+                accentText = true
                 layoutParams = LinearLayout.LayoutParams(dp(itemWidthDp), dp(32f)).apply {
                     if (idx < filterOptions.lastIndex) {
                         bottomMargin = dp(4f)
@@ -1600,16 +1605,21 @@ class FunctionCatalogFragment : Fragment() {
     }
 
     fun onThemeChanged(isDark: Boolean) {
-        if (lastRenderedDark == isDark) return
-        dismissFilterDropdown()
-        dismissHelperPad()
-        dismissFunctionSearch()
+        val pal = (activity as? MainActivity)?.currentThemePalette(isDark)
+        val darkChanged = lastRenderedDark != isDark
+        val paletteChanged = pal?.id != lastRenderedPaletteId
+        if (!darkChanged && !paletteChanged) return
+        lastRenderedPaletteId = pal?.id
+        if (darkChanged) {
+            dismissFilterDropdown()
+            dismissHelperPad()
+            dismissFunctionSearch()
+        }
         tvHeaderSubtitle?.setTextColor(
-            (activity as? MainActivity)?.currentThemePalette(isDark)?.secondaryText
-                ?: Color.parseColor(if (isDark) "#8E8E8E" else "#666666")
+            pal?.secondaryText ?: Color.parseColor(if (isDark) "#8E8E8E" else "#666666")
         )
         updateTopButtonsAppearance(isDark)
-        renderFilteredItems(isDark, force = true)
+        renderFilteredItems(isDark, force = darkChanged || paletteChanged)
     }
 
     private fun renderFilteredItems(
@@ -1866,28 +1876,23 @@ class FunctionCatalogFragment : Fragment() {
         override fun onBindViewHolder(holder: CatalogViewHolder, position: Int) {
             val item = items[position]
             holder.boundItem = item
-            val isProj1 = (item.originGroup == "project1")
 
             val pal = (activity as? MainActivity)?.currentThemePalette(isDark)
-            val accent = pal?.accent ?: (if (isDark) 0xFF13959B.toInt() else 0xFFE58A7B.toInt())
             val rowBg = pal?.keySurface ?: (if (isDark) 0xFF292929.toInt() else 0xFFECECEC.toInt())
-            val proj1RowBg = blendTint(rowBg, accent, if (isDark) 0.22f else 0.14f)
             val strokeColor = pal?.studioStroke ?: (if (isDark) 0xFF3C3C3C.toInt() else 0xFFD6D6D6.toInt())
-            val proj1Stroke = accent
             val primaryText = pal?.primaryText ?: (if (isDark) 0xFFEAEAEA.toInt() else 0xFF2B2B2B.toInt())
             val secondaryText = pal?.secondaryText ?: (if (isDark) 0xFF9A9A9A.toInt() else 0xFF626262.toInt())
 
             val badgeColor = when {
-                item.originGroup == "project1" -> accent
                 item.originGroup == "patch" -> if (isDark) 0xFFDCDCAA.toInt() else 0xFF9A6700.toInt()
                 item.kind == "op" -> if (isDark) 0xFFC586C0.toInt() else 0xFF8250DF.toInt()
                 else -> if (isDark) 0xFF569CD6.toInt() else 0xFF0969DA.toInt()
             }
 
-            holder.bgDrawable.setColor(if (isProj1) proj1RowBg else rowBg)
+            holder.bgDrawable.setColor(rowBg)
             holder.bgDrawable.setStroke(
-                ((if (isProj1) 1.3f else 1f) * density).toInt().coerceAtLeast(1),
-                if (isProj1) proj1Stroke else strokeColor
+                (1f * density).toInt().coerceAtLeast(1),
+                strokeColor
             )
 
             holder.tvSig.text = item.signature
@@ -2019,18 +2024,4 @@ class FunctionCatalogFragment : Fragment() {
         tvHeaderSubtitle = null
         super.onDestroyView()
     }
-}
-
-/**
- * Blends [tint] into [base] by [ratio] (0 = base, 1 = tint) and returns an opaque
- * colour, used to derive an accent-tinted row background from a palette surface.
- */
-private fun blendTint(base: Int, tint: Int, ratio: Float): Int {
-    val r = ratio.coerceIn(0f, 1f)
-    val inv = 1f - r
-    return Color.rgb(
-        (Color.red(base) * inv + Color.red(tint) * r).toInt().coerceIn(0, 255),
-        (Color.green(base) * inv + Color.green(tint) * r).toInt().coerceIn(0, 255),
-        (Color.blue(base) * inv + Color.blue(tint) * r).toInt().coerceIn(0, 255)
-    )
 }
