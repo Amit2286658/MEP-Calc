@@ -1,7 +1,7 @@
 # Uptodown submission kit — MEP Calc
 
 Upload-ready assets and copy for the Developers Console. Everything here is
-generated from the current build (1.0.48); screenshots are real captures of the
+generated from the current build (1.0.49); screenshots are real captures of the
 app running on a Pixel 4 (light), a Pixel 6 Pro (dark) and a Pixel Tablet
 (light), in portrait and landscape. Tablet captures are cropped below the app
 window to remove the emulator taskbar.
@@ -90,9 +90,10 @@ FEATURES
   stars, a satellite and sky lanterns. Cloudy uses crisp vector clouds with
   parallax and breeze ribbons.
 • A tab bar that sweeps through every intermediate tab when you jump across
-  the pager, with spring-settled icons and a liquid water-drop indicator.
-• Math Studio: write and run your own .math modules with functions, units,
-  structs and multi-file projects, right on the phone.
+  the pager, with spring-settled icons and a liquid water-drop indicator. About
+  lets you switch the tab animation on or off and pick its transition style.
+• Math Studio: tap Studio › to write and run your own .math modules with
+  functions, units, structs and multi-file projects, right on the phone.
 • Searchable catalog of every function with its signature and description.
 • Calculation history, memory keys, angle modes, light and dark themes, a
   night launcher icon, and a tablet-friendly layout.
@@ -107,39 +108,18 @@ MEP Calc is open source. The engine is available at
 https://github.com/Amit2286658/Math-Engine-MEP
 ```
 
-## Version notes (build 1.0.48)
+## Version notes (build 1.0.49)
 
 ```
-• New ambient atmosphere system with six light and six dark backgrounds:
-  Windy Leaves, Sunny Flares, Cloudy, Liquid Blobs, Lakeview and Sky View for
-  light; Winter Night, Raining Night, Moonlit Night, Liquid Blobs, Lakeview and
-  Sky View for dark.
-• Every atmosphere now drives a complete colour palette. The display, frosted
-  keypad glass, neumorphic keys, tab icons and indicator, function catalog,
-  filter labels, currency keys and pickers all re-tint live when you switch
-  atmosphere — no restart needed.
-• New Lakeview scene: an alpine lake with distant mountains, drifting valley
-  mist, shimmering water ripples and swaying foreground reeds.
-• New Sky View scene: a ground-level look up through leafy branches, with
-  cruising planes (contrails by day, blinking lights at night), flapping birds,
-  a hot-air balloon and drifting wisps by day, and shooting stars, a satellite,
-  a sky lantern and fireflies at night.
-• Cloudy was rebuilt with crisp, flat-bottomed vector cloud silhouettes in
-  three parallax layers, gentle buoyancy and breeze ribbons.
-• After = the expression now gooey-morphs into the evaluated answer on the main
-  display, while the answer line shows the exact result. Ans, M+ and M− keep
-  working with the answer.
-• The tab bar now sweeps through each intermediate tab when you tap a
-  non-neighbouring tab, lighting up every icon on the way.
-• The function catalog uses the active palette for its rows and filter labels,
-  and refreshes instantly when the atmosphere changes; project1 entries are
-  styled like any other function.
-• The currency tab's Insert_fx, =, swap and mini-keypad keys, plus the
-  currency/year/month pickers, now inherit the active accent colour.
-• Ambient scenes render at half strength (the busiest at about 30%) so the
-  calculator stays dominant, the Moonlit Night moon stays bright, and the
-  City Traffic and Eiffel Tower effects have been removed.
-• New night-mode launcher icon.
+• New Tab Bar Animation controls in About: switch the indicator animation on
+  or off and choose the transition style, saved across launches.
+• .math Studio now opens by tapping Studio › in the calculator header; the
+  edge-swipe shortcut has been removed.
+• Real-terms currency conversion is smarter: the year and month pickers stay
+  disabled until convert_fx( is active, CPI data is prefetched for the
+  conversion, and the expression evaluates automatically once it arrives.
+• Same-currency, same-period conversions now return the amount directly without
+  an unnecessary CPI round trip.
 ```
 
 ## Pre-upload checklist
@@ -161,7 +141,7 @@ https://github.com/Amit2286658/Math-Engine-MEP
    `tablet-light-landscape-03-currency`, `tablet-light-landscape-04-studio`.
 4. Paste the short and full description above.
 5. Paste the privacy policy URL.
-6. Upload `ecalc-release-v48.apk` (signed, universal, 16,421,816 bytes,
-   sha256 `c8ff749afe023dd6d818c16b7575bcd1eeabd14601c1593f9aadca9fc55c83a0`,
-   from the `ecalc-release-apk-v48` CI artifact) — **not** any `*-debug-*` or
+6. Upload `ecalc-release-v49.apk` (signed, universal, 16,421,816 bytes,
+   sha256 `4518605fed5a09acd40869957d69deb830b9ac2cd57d120b579dd04cc5e69e36`,
+   from the `ecalc-release-apk-v49` CI artifact) — **not** any `*-debug-*` or
    `*CI-ONLY*` artifact.

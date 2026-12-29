@@ -135,13 +135,13 @@ jobs:
             # Currency tab: a landscape fling can skip pages, so the swipe loop
             # above may not land on it. Tap the tab by its accessibility label,
             # capture a dedicated store shot, then restore the catalog tab so the
-            # studio walk-back below still starts from the same page as before.
+            # studio capture below starts from the same page as before.
             adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1; adb pull /sdcard/window_dump.xml "$GITHUB_WORKSPACE/window_dump.xml" >/dev/null 2>&1; T=$(python3 "$GITHUB_WORKSPACE/.github/ci/tap_tab.py" "$GITHUB_WORKSPACE/window_dump.xml" "Currency Converter" 2>/dev/null || true); if [ -n "$T" ]; then adb shell input tap $T; sleep 4; SZ=$(adb shell wm size | tr -d '\r' | sed -n 's/.*size: \([0-9]*x[0-9]*\).*/\1/p' | tail -1); W=${SZ%x*}; H=${SZ#*x*}; if [ "${{ matrix.rotation }}" = "landscape" ] && [ "${{ matrix.profile }}" != "pixel_tablet" ]; then adb shell input swipe "$((W*74/100))" "$((H*62/100))" "$((W*74/100))" "$((H*53/100))" 500; sleep 2; fi; adb exec-out screencap -p > "$GITHUB_WORKSPACE/shots/08-currency.png"; fi
             adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1; adb pull /sdcard/window_dump.xml "$GITHUB_WORKSPACE/window_dump.xml" >/dev/null 2>&1; T=$(python3 "$GITHUB_WORKSPACE/.github/ci/tap_tab.py" "$GITHUB_WORKSPACE/window_dump.xml" "All Functions (stdlib + patches + project1)" 2>/dev/null || true); if [ -n "$T" ]; then adb shell input tap $T; sleep 3; fi
-            # 7th shot: the .math Studio page, reached with the app's own gesture
-            # (swipe left across the display). Walk back to the first keypad page
-            # first so the swipe starts on a page that owns the gesture.
-            SZ=$(adb shell wm size | tr -d '\r' | sed -n 's/.*size: \([0-9]*x[0-9]*\).*/\1/p' | tail -1); W=${SZ%x*}; H=${SZ#*x*}; if [ "${{ matrix.rotation }}" = "landscape" ] && [ "$W" -lt "$H" ]; then T=$W; W=$H; H=$T; elif [ "${{ matrix.rotation }}" = "portrait" ] && [ "$W" -gt "$H" ]; then T=$W; W=$H; H=$T; fi; Y=$((H*62/100)); if [ "${{ matrix.rotation }}" = "landscape" ] || [ "${{ matrix.profile }}" = "pixel_tablet" ]; then RX1=$((W*56/100)); RX2=$((W*92/100)); else RX1=$((W*12/100)); RX2=$((W*80/100)); fi; for p in 1 2 3 4 5; do adb shell input swipe "$RX1" "$Y" "$RX2" "$Y" 300; sleep 1; done; if [ "${{ matrix.rotation }}" = "landscape" ] || [ "${{ matrix.profile }}" = "pixel_tablet" ]; then adb shell input swipe "$((W*38/100))" "$((H*50/100))" "$((W*6/100))" "$((H*50/100))" 400; else adb shell input swipe "$((W*80/100))" "$((H*22/100))" "$((W*15/100))" "$((H*22/100))" 400; fi; sleep 6; adb exec-out screencap -p > "$GITHUB_WORKSPACE/shots/07-studio.png"; ls -la "$GITHUB_WORKSPACE/shots"
+            # 7th shot: the .math Studio page. Studio is tap-only now (the old
+            # left-edge swipe gesture was removed), so tap the "Studio ›"
+            # affordance in the calculator header instead of swiping.
+            adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1; adb pull /sdcard/window_dump.xml "$GITHUB_WORKSPACE/window_dump.xml" >/dev/null 2>&1; T=$(python3 "$GITHUB_WORKSPACE/.github/ci/tap_tab.py" "$GITHUB_WORKSPACE/window_dump.xml" "Studio ›" 2>/dev/null || true); if [ -n "$T" ]; then adb shell input tap $T; fi; sleep 6; adb exec-out screencap -p > "$GITHUB_WORKSPACE/shots/07-studio.png"; ls -la "$GITHUB_WORKSPACE/shots"
 
       - uses: actions/upload-artifact@v4
         with:
