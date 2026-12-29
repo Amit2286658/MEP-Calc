@@ -29,6 +29,9 @@ enum class TabBarAnimStyle(val key: String, val label: String) {
 
     companion object {
         private val allStyles = values()
+        fun fromKey(key: String?): TabBarAnimStyle =
+            allStyles.firstOrNull { it.key == key } ?: SPIRAL
+
         fun randomExcluding(prev: TabBarAnimStyle?): TabBarAnimStyle {
             if (allStyles.size <= 1) return allStyles[0]
             val candidates = allStyles.filter { it != prev }
@@ -38,8 +41,8 @@ enum class TabBarAnimStyle(val key: String, val label: String) {
 }
 
 /**
- * Animated bottom tab bar indicator that randomly picks from five distinct transitions
- * on every tab change (never repeating the same style twice in a row):
+ * Animated bottom tab bar indicator supporting a user-selectable transition style
+ * (with an off mode that falls back to the default sliding pill animation):
  * 1. [TabBarAnimStyle.SPIRAL] — bar coils upward into a tight spiral/circle midway between
  *    icons, then spirals back out to settle as the target icon's bottom bar.
  * 2. [TabBarAnimStyle.RIBBON] — bar twists around its horizontal axis like a silk ribbon
@@ -77,7 +80,8 @@ class TabWaterDropView @JvmOverloads constructor(
     }
 
     private var accentColor: Int = Color.parseColor("#26B8C4")
-    private var activeStyle: TabBarAnimStyle = TabBarAnimStyle.randomExcluding(null)
+    var customAnimEnabled: Boolean = true
+    var selectedStyle: TabBarAnimStyle = TabBarAnimStyle.SPIRAL
 
     // Resting bar geometry
     private var restLeft: Float = -1f
@@ -118,10 +122,6 @@ class TabWaterDropView @JvmOverloads constructor(
     val isTapAnimating: Boolean
         get() = tapAnimator?.isRunning == true
 
-    private fun pickRandomStyleForNewTransition() {
-        activeStyle = TabBarAnimStyle.randomExcluding(activeStyle)
-    }
-
     /** Snaps the resting bottom bar onto `[left..right]` without animation. */
     fun snapToBar(left: Float, right: Float, color: Int) {
         if (isTapAnimating) return
@@ -133,9 +133,9 @@ class TabWaterDropView @JvmOverloads constructor(
         invalidate()
     }
 
-    /** Called when a user drag starts so a fresh random style is picked once per swipe. */
+    /** Called when a user drag starts (uses the user-selected style or default slide when disabled). */
     fun onSwipeStarted() {
-        pickRandomStyleForNewTransition()
+        // Style is now user-selected via Info options rather than randomised per swipe.
     }
 
     /**
@@ -236,13 +236,16 @@ class TabWaterDropView @JvmOverloads constructor(
 
         tapAnimator?.cancel()
         settleAnimator?.cancel()
-        pickRandomStyleForNewTransition()
         accentColor = color
         isTransitioning = true
         settleScaleX = 1f
 
         val hopCount = waypoints.size - 1
-        val totalDur = (hopCount * 220L).coerceIn(380L, 820L)
+        val totalDur = if (customAnimEnabled) {
+            (hopCount * 220L).coerceIn(380L, 820L)
+        } else {
+            (hopCount * 160L).coerceIn(220L, 520L)
+        }
 
         tapAnimator = ValueAnimator.ofFloat(0f, hopCount.toFloat()).apply {
             duration = totalDur
@@ -291,7 +294,6 @@ class TabWaterDropView @JvmOverloads constructor(
     ) {
         tapAnimator?.cancel()
         settleAnimator?.cancel()
-        pickRandomStyleForNewTransition()
         accentColor = color
         fromLeft = fLeft
         fromRight = fRight
@@ -300,12 +302,14 @@ class TabWaterDropView @JvmOverloads constructor(
         isTransitioning = true
         settleScaleX = 1f
 
-        val dur = when (activeStyle) {
+        val dur = if (!customAnimEnabled) {
+            if (isNeighbour) 220L else 280L
+        } else when (selectedStyle) {
             TabBarAnimStyle.SLIDE_FADE -> if (isNeighbour) 440L else 480L
             TabBarAnimStyle.BEND_JUMP -> if (isNeighbour) 460L else 520L
             else -> if (isNeighbour) 380L else 430L
         }
-        val useLinear = (activeStyle == TabBarAnimStyle.SLIDE_FADE || activeStyle == TabBarAnimStyle.BEND_JUMP)
+        val useLinear = customAnimEnabled && (selectedStyle == TabBarAnimStyle.SLIDE_FADE || selectedStyle == TabBarAnimStyle.BEND_JUMP)
 
         tapAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = dur
@@ -328,8 +332,8 @@ class TabWaterDropView @JvmOverloads constructor(
                     restLeft = tLeft
                     restRight = tRight
                     onProgress?.invoke(1f)
-                    if (activeStyle == TabBarAnimStyle.SLIDE_FADE || activeStyle == TabBarAnimStyle.BEND_JUMP) {
-                        // Built-in end spring already settled cleanly
+                    if (!customAnimEnabled || selectedStyle == TabBarAnimStyle.SLIDE_FADE || selectedStyle == TabBarAnimStyle.BEND_JUMP) {
+                        // Default slide and built-in end springs settle cleanly
                         settleScaleX = 1f
                         invalidate()
                     } else {
@@ -367,13 +371,29 @@ class TabWaterDropView @JvmOverloads constructor(
         }
 
         val p = progress.coerceIn(0f, 1f)
-        when (activeStyle) {
+        if (!customAnimEnabled) {
+            drawDefaultSlideBar(canvas, p, barTop, barBottom, solid)
+            return
+        }
+        when (selectedStyle) {
             TabBarAnimStyle.SPIRAL -> drawSpiralBar(canvas, p, barCy, solid)
             TabBarAnimStyle.RIBBON -> drawRibbonTwistBar(canvas, p, barCy, solid)
             TabBarAnimStyle.PARTICLES -> drawParticleMorphBar(canvas, p, barTop, barBottom, solid)
             TabBarAnimStyle.SLIDE_FADE -> drawSlideFadeSpringBar(canvas, p, barTop, barBottom, solid)
             TabBarAnimStyle.BEND_JUMP -> drawBendJumpBar(canvas, p, barCy, solid)
         }
+    }
+
+    /**
+     * DEFAULT: Smooth sliding pill bar with subtle mid-transition elastic stretch along the bottom edge.
+     */
+    private fun drawDefaultSlideBar(canvas: Canvas, p: Float, barTop: Float, barBottom: Float, solid: Int) {
+        val stretchPx = (sin(p * PI) * 8.0 * density).toFloat()
+        val left = fromLeft + (toLeft - fromLeft) * p - stretchPx * 0.5f
+        val right = fromRight + (toRight - fromRight) * p + stretchPx * 0.5f
+        barRect.set(left, barTop, right, barBottom)
+        fillPaint.color = solid
+        canvas.drawRoundRect(barRect, barHeightPx * 0.5f, barHeightPx * 0.5f, fillPaint)
     }
 
     /**

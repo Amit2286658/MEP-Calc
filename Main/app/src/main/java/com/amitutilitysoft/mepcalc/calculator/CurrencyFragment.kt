@@ -793,6 +793,39 @@ class CurrencyFragment : Fragment() {
         } else {
             "currency_convert(${expr.ifBlank { "0" }}, \"$fromCode\", \"$toCode\")"
         }
+        updateDateOptionsEnabledState(expr)
+    }
+
+    /** True when `convert_fx(...)` is currently on the main calculator display. */
+    private fun isConvertFxActive(expr: String? = null): Boolean {
+        val text = expr ?: (activity as? MainActivity)?.expressionText.orEmpty()
+        return text.contains("convert_fx(", ignoreCase = true)
+    }
+
+    /** Greys out and disables the date pickers unless `convert_fx(` is visible on screen. */
+    private fun updateDateOptionsEnabledState(expr: String) {
+        val enabled = isConvertFxActive(expr)
+        val targetAlpha = if (enabled) 1f else 0.42f
+        listOf(fromYearCard, fromMonthCard, toYearCard, toMonthCard).forEach { card ->
+            card ?: return@forEach
+            card.isEnabled = enabled
+            card.isClickable = enabled
+            card.isFocusable = enabled
+            card.animate().cancel()
+            if (kotlin.math.abs(card.alpha - targetAlpha) > 0.01f) {
+                card.animate().alpha(targetAlpha).setDuration(180L).start()
+            } else {
+                card.alpha = targetAlpha
+            }
+        }
+        tvYearArrow?.let { arrow ->
+            arrow.animate().cancel()
+            if (kotlin.math.abs(arrow.alpha - targetAlpha) > 0.01f) {
+                arrow.animate().alpha(targetAlpha).setDuration(180L).start()
+            } else {
+                arrow.alpha = targetAlpha
+            }
+        }
     }
 
     private fun formatCompact(v: Double): String {
@@ -836,6 +869,27 @@ class CurrencyFragment : Fragment() {
         if (containsEngineCurrencyCall(expr)) {
             // A ready-made conversion (e.g. convert_fx(...)) must be evaluated as-is;
             // wrapping it in currency_convert again would convert an already-converted amount.
+            val fromYm = InflationProvider.packYearMonth(fromYear, fromMonth)
+            val toYm = InflationProvider.packYearMonth(toYear, toMonth)
+            val needsCpiFetch = expr.contains("convert_fx(", ignoreCase = true) && (
+                InflationProvider.cpiRatio(fromCode, fromYm, 999912) <= 0.0 ||
+                    InflationProvider.cpiRatio(toCode, toYm, 999912) <= 0.0
+                )
+            if (needsCpiFetch) {
+                tvDataStatus?.text = "${InflationProvider.SOURCE_LABEL} • fetching…"
+                InflationProvider.ensureDataAsync(
+                    listOf(fromCode, toCode),
+                    minOf(fromYm, toYm),
+                    maxOf(fromYm, toYm)
+                ) { _ ->
+                    view?.post {
+                        if (view == null) return@post
+                        act.onKeyClicked("=")
+                        updatePreviewAndRate()
+                    }
+                }
+                return
+            }
             act.onKeyClicked("=")
         } else {
             act.evaluateCurrencyConversion(expr, fromCode, toCode)
@@ -1025,6 +1079,9 @@ class CurrencyFragment : Fragment() {
 
         if (fromYm >= toYm) {
             renderRealTerms(0.0, fromYm, fromYm, 0.0, 0.0)
+            // Still warm the BIS/World Bank CPI cache in the background so
+            // convert_fx(..., YYYY, MM, ..., YYYY, MM) has data when pressed.
+            InflationProvider.ensureDataAsync(listOf(fromCode, toCode), fromYm, toYm) {}
             return
         }
 
@@ -1664,6 +1721,7 @@ class CurrencyFragment : Fragment() {
     }
 
     private fun openYearPicker(isFrom: Boolean) {
+        if (!isConvertFxActive()) return
         removePickerImmediately()
         val act = activity as? MainActivity ?: return
         val root = act.binding.rootFrame
@@ -1859,6 +1917,7 @@ class CurrencyFragment : Fragment() {
     }
 
     private fun openMonthPicker(isFrom: Boolean) {
+        if (!isConvertFxActive()) return
         removePickerImmediately()
         val act = activity as? MainActivity ?: return
         val root = act.binding.rootFrame

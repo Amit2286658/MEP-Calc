@@ -305,6 +305,8 @@ fun MainActivity.showAboutInfoWindow() {
         }
     }
 
+    var refreshTabAnimControlsFn: (() -> Unit)? = null
+
     fun refreshAtmoControls() {
         val pal = currentThemePalette(dark)
         accentColor = pal.accent
@@ -320,6 +322,7 @@ fun MainActivity.showAboutInfoWindow() {
         }
         lightChips.forEach { (mode, tv) -> styleChoiceChip(tv, mode == selLight, atmoEnabled) }
         darkChips.forEach { (mode, tv) -> styleChoiceChip(tv, mode == selDark, atmoEnabled) }
+        refreshTabAnimControlsFn?.invoke()
     }
 
     fun applyAtmoSelection() {
@@ -439,6 +442,115 @@ fun MainActivity.showAboutInfoWindow() {
     refreshAtmoControls()
     scrollContent.addView(atmoBox)
 
+    // Section 0b: Tab Bar Animation (On/Off + selectable indicator transition style)
+    val tabAnimBox = makeSectionBox()
+    var tabAnimEnabled = prefs.getBoolean("tab_anim_enabled", true)
+    var selTabAnim = TabBarAnimStyle.fromKey(prefs.getString("tab_anim_style", TabBarAnimStyle.SPIRAL.key))
+
+    val tabAnimHeader = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(8f) }
+    }
+    val tvTabAnimTitle = makeSectionTitle("Tab Bar Animation").apply {
+        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+    }
+    val btnTabAnimToggle = TextView(this).apply {
+        textSize = 11.5f
+        setTypeface(typeface, Typeface.BOLD)
+        gravity = Gravity.CENTER
+        setPadding(dp(12f), dp(4f), dp(12f), dp(4f))
+        isClickable = true
+        isFocusable = true
+    }
+    tabAnimHeader.addView(tvTabAnimTitle)
+    tabAnimHeader.addView(btnTabAnimToggle)
+    tabAnimBox.addView(tabAnimHeader)
+
+    val tabAnimChips = mutableListOf<Pair<TabBarAnimStyle, TextView>>()
+
+    fun refreshTabAnimControls() {
+        btnTabAnimToggle.text = if (tabAnimEnabled) "ON" else "OFF"
+        btnTabAnimToggle.setTextColor(if (tabAnimEnabled) Color.WHITE else secondaryText)
+        btnTabAnimToggle.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 12f * density
+            setColor(if (tabAnimEnabled) accentColor else codeBg)
+            setStroke(dp(1f).coerceAtLeast(1), if (tabAnimEnabled) accentColor else strokeColor)
+        }
+        tabAnimChips.forEach { (style, tv) -> styleChoiceChip(tv, style == selTabAnim, tabAnimEnabled) }
+    }
+    refreshTabAnimControlsFn = ::refreshTabAnimControls
+
+    fun applyTabAnimSelection() {
+        prefs.edit()
+            .putBoolean("tab_anim_enabled", tabAnimEnabled)
+            .putString("tab_anim_style", selTabAnim.key)
+            .apply()
+        refreshTabAnimControls()
+        applyTabBarAnimSettings()
+    }
+
+    btnTabAnimToggle.setOnClickListener {
+        tabAnimEnabled = !tabAnimEnabled
+        applyTabAnimSelection()
+    }
+
+    tabAnimBox.addView(TextView(this).apply {
+        text = "Off uses the default sliding bar animation"
+        textSize = 11f
+        setTextColor(secondaryText)
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(6f) }
+    })
+
+    val tabAnimRows = TabBarAnimStyle.values().toList().chunked(3)
+    tabAnimRows.forEachIndexed { rowIdx, rowStyles ->
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { if (rowIdx < tabAnimRows.lastIndex) bottomMargin = dp(5f) }
+        }
+        rowStyles.forEachIndexed { idx, style ->
+            val chip = TextView(this).apply {
+                text = style.label
+                textSize = 10.6f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setTypeface(typeface, Typeface.BOLD)
+                gravity = Gravity.CENTER
+                setPadding(dp(6f), dp(6f), dp(6f), dp(6f))
+                isClickable = true
+                isFocusable = true
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx > 0) marginStart = dp(5f)
+                }
+                setOnClickListener {
+                    selTabAnim = style
+                    if (!tabAnimEnabled) tabAnimEnabled = true
+                    applyTabAnimSelection()
+                }
+            }
+            tabAnimChips.add(style to chip)
+            row.addView(chip)
+        }
+        repeat(3 - rowStyles.size) {
+            row.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = dp(5f) }
+            })
+        }
+        tabAnimBox.addView(row)
+    }
+    refreshTabAnimControls()
+    scrollContent.addView(tabAnimBox)
+
     // Section A: Highlights box
     val detailsBox = makeSectionBox()
     detailsBox.addView(makeSectionTitle("Core Highlights"))
@@ -459,7 +571,7 @@ fun MainActivity.showAboutInfoWindow() {
     }
     addInfoBullet(detailsBox, "Math Engine", "O(1) stdlib.mathc boot, symbolic diff/solve & units")
     addInfoBullet(detailsBox, "UI Physics", "Damped-spring oscillations (e⁻⁷·⁵ᵗ · sin 22t)")
-    addInfoBullet(detailsBox, ".math Studio", "Swipe left on the display for executable .math Modules & multi-file projects")
+    addInfoBullet(detailsBox, ".math Studio", "Tap the Studio button on the display for executable .math Modules & multi-file projects")
     addInfoBullet(detailsBox, "Tooltips", "Press and hold any button or tab to inspect its action")
     scrollContent.addView(detailsBox)
 

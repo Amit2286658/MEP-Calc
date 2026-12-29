@@ -117,11 +117,6 @@ class MainActivity : AppCompatActivity() {
     internal var aboutOverlay: FrameLayout? = null
     internal var aboutBlurredBitmap: Bitmap? = null
 
-    internal var swipeStartX: Float = 0f
-    internal var swipeStartY: Float = 0f
-    internal var isWorkspaceSwiping: Boolean = false
-    internal var swipeBlockedByChild: Boolean = false
-
     override fun onCreate(savedInstanceState: Bundle?) {
         // Restore persisted in-app light/dark switcher preference (independent of the light startup theme)
         isDarkMode = prefs.getBoolean("dark_mode", isDarkMode)
@@ -225,6 +220,7 @@ class MainActivity : AppCompatActivity() {
 
         setupWorkspaceFragment()
         setupViewPager()
+        applyTabBarAnimSettings()
         setupInteractions()
         applyThemeColors(isDarkMode)
         applyThemeIconScales(isDarkMode, animate = false)
@@ -470,91 +466,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    internal fun isTouchInsideInteractiveWorkspaceView(ev: MotionEvent): Boolean {
-        val x = ev.rawX.toInt()
-        val y = ev.rawY.toInt()
-        fun hit(v: View?): Boolean {
-            if (v == null || !v.isShown) return false
-            val loc = IntArray(2)
-            v.getLocationOnScreen(loc)
-            return x in loc[0]..(loc[0] + v.width) && y in loc[1]..(loc[1] + v.height)
-        }
-        if (currentWorkspacePage == 0) {
-            // On calculator page, swiping on the top display section switches to .math Studio,
-            // while swiping on the bottom keypad sheet scrolls between the 5 keypad tabs.
-            return hit(binding.keypadSheet)
-        }
-        return false
-    }
-
-    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (aboutOverlay != null) {
-            return super.dispatchTouchEvent(ev)
-        }
-        if (currentWorkspacePage == 1 && (workspaceFragment?.isFileManagerDrawerOpen == true || workspaceFragment?.isModalDialogOpen == true)) {
-            return super.dispatchTouchEvent(ev)
-        }
-        val density = resources.displayMetrics.density
-        val touchSlop = 18f * density
-        val width = binding.rootFrame.width.toFloat().coerceAtLeast(1f)
-
-        when (ev.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                swipeStartX = ev.rawX
-                swipeStartY = ev.rawY
-                isWorkspaceSwiping = false
-                val fromRightEdge = ev.rawX >= width - 28f * density
-                swipeBlockedByChild = if (currentWorkspacePage == 0) {
-                    !fromRightEdge && isTouchInsideInteractiveWorkspaceView(ev)
-                } else {
-                    true
-                }
-            }
-            MotionEvent.ACTION_MOVE -> {
-                if (!swipeBlockedByChild) {
-                    val dx = ev.rawX - swipeStartX
-                    val dy = ev.rawY - swipeStartY
-                    if (!isWorkspaceSwiping && Math.abs(dx) > touchSlop && Math.abs(dx) > Math.abs(dy) * 1.35f) {
-                        val validLeftSwipe = currentWorkspacePage == 0 && dx < 0
-                        if (validLeftSwipe) {
-                            isWorkspaceSwiping = true
-                            workspaceSlideAnimators.forEach { it.cancel() }
-                            workspaceSlideAnimators.clear()
-                            ensureWorkspaceFragment()?.applyTheme(isDarkMode)
-                            binding.calculatorContainer.visibility = View.VISIBLE
-                            binding.mathWorkspaceContainer.visibility = View.VISIBLE
-                            val cancelEvent = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
-                            super.dispatchTouchEvent(cancelEvent)
-                            cancelEvent.recycle()
-                        }
-                    }
-                    if (isWorkspaceSwiping) {
-                        val baseCalcTx = if (currentWorkspacePage == 0) 0f else -width
-                        val newCalcTx = (baseCalcTx + dx).coerceIn(-width, 0f)
-                        binding.calculatorContainer.translationX = newCalcTx
-                        binding.mathWorkspaceContainer.translationX = newCalcTx + width
-                        val dragProgress = (-newCalcTx / width).coerceIn(0f, 1f)
-                        setCalculatorLiveBlur(dragProgress * 16f * density)
-                        return true
-                    }
-                }
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (isWorkspaceSwiping) {
-                    val dx = ev.rawX - swipeStartX
-                    val threshold = width * 0.22f
-                    val target = if (currentWorkspacePage == 0 && dx < -threshold) {
-                        1
-                    } else {
-                        currentWorkspacePage
-                    }
-                    isWorkspaceSwiping = false
-                    switchWorkspacePage(target)
-                    return true
-                }
-            }
-        }
-        return super.dispatchTouchEvent(ev)
+    /** Applies the persisted tab bar indicator animation toggle and style. */
+    internal fun applyTabBarAnimSettings() {
+        binding.tabWaterDrop.customAnimEnabled = prefs.getBoolean("tab_anim_enabled", true)
+        binding.tabWaterDrop.selectedStyle = TabBarAnimStyle.fromKey(
+            prefs.getString("tab_anim_style", TabBarAnimStyle.SPIRAL.key)
+        )
     }
 
     /** Six tabs (history + 4 keypads + catalog) live inside a ViewPager2 with distance-dependent damped-spring physics. */
@@ -1200,7 +1117,7 @@ class MainActivity : AppCompatActivity() {
             displaySpringPulse(binding.tvAngleMode, 0.05f)
         }
 
-        bindHoldPopup(binding.tvStudioHint, ".math Studio — taps open the full multi-file .math code editor, plotter, and session manager (you can also swipe left anywhere on the display).")
+        bindHoldPopup(binding.tvStudioHint, ".math Studio — taps open the full multi-file .math code editor, plotter, and session manager.")
         binding.tvStudioHint.setOnClickListener {
             displaySpringPulse(binding.tvStudioHint, 0.06f)
             switchWorkspacePage(1)
